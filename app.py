@@ -1907,6 +1907,14 @@ def api_update_apply():
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as exc:
         return jsonify({'ok': False, 'error': '替换失败（' + type(exc).__name__ + '）'})
+
+    # 替换脚本在等本进程退出。窗口 destroy 后进程未必真的结束（还有 Flask 线程），
+    # 所以给前端一点时间把提示画出来，然后自己了结，交接给脚本。
+    def _handover():
+        time.sleep(1.5)
+        os._exit(0)
+
+    threading.Thread(target=_handover, daemon=True).start()
     return jsonify({'ok': True, 'target': target})
 
 

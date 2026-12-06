@@ -2443,7 +2443,6 @@ async function doUpdate() {
     return;
   }
   toast('更新已就绪，即将自动重启');
-  setTimeout(() => { const pv = pvApi(); if (pv && pv.close) pv.close(); }, 900);
 }
 
 if ($('#updBtn')) {
