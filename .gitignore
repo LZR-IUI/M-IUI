@@ -32,4 +32,6 @@ webview_data/
 # ---- 系统 ----
 Thumbs.db
 desktop.ini
-.DS_StoreM-IUI.lnk
+.DS_Store
+# 本机快捷方式
+M-IUI.lnk

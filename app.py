@@ -31,6 +31,7 @@ import queue
 import inspect
 import threading
 import requests
+from concurrent.futures import ThreadPoolExecutor
 from flask import Flask, request, Response, jsonify, send_from_directory, stream_with_context
 
 
@@ -1559,13 +1560,169 @@ def api_sync_token():
 #   /api/update/download   把 Release 里的 exe 下到临时目录
 #   /api/update/apply      写批处理：等本进程退出 → 覆盖 exe → 重新拉起
 # ---------------------------------------------------------------------------
-APP_VERSION = '1.1.0'
+APP_VERSION = '1.1.1'
 GITHUB_REPO = 'LZR-IUI/M-IUI'
 UPDATE_TTL = 600
 UPDATE_CACHE = {'at': 0.0, 'data': None}
 UPDATE_LOCK = threading.Lock()
 UPDATE_DIR = os.path.join(tempfile.gettempdir(), 'MIUI_Update')
 UPDATE_HEADERS = {'User-Agent': 'M-IUI-Updater', 'Accept': 'application/vnd.github+json'}
+
+# GitHub Release 直链在国内基本连不上，走镜像；镜像顺序即优先级
+UPDATE_MIRRORS = ('https://ghfast.top/', 'https://gh-proxy.com/')
+UPDATE_PROGRESS = {'stage': 'idle', 'total': 0, 'got': 0, 'started': 0.0, 'src': ''}
+
+
+def _mirror_urls(url):
+    if not url:
+        return []
+    return [m + url for m in UPDATE_MIRRORS] + [url]
+
+
+def _download_seq(url, dst, expect=0):
+    got = 0
+    with requests.get(url, headers={'User-Agent': 'M-IUI-Updater'}, stream=True,
+                      timeout=(8, 60), allow_redirects=True) as up:
+        if up.status_code not in (200, 206):
+            raise RuntimeError('HTTP ' + str(up.status_code))
+        total = int(up.headers.get('Content-Length') or 0) or expect
+        UPDATE_PROGRESS.update(total=total, got=0)
+        with open(dst, 'wb') as fh:
+            for chunk in up.iter_content(256 * 1024):
+                if chunk:
+                    fh.write(chunk)
+                    got += len(chunk)
+                    UPDATE_PROGRESS['got'] = got
+    return got
+
+
+def _download_par(url, dst, size, threads=6):
+    """分块并发：单连接被限速时能快两三倍，坏块单独重试。"""
+    BLOCK = 4 * 1024 * 1024
+    blocks = []
+    off = 0
+    while off < size:
+        blocks.append((off, min(off + BLOCK - 1, size - 1)))
+        off += BLOCK
+    with open(dst, 'wb') as fh:
+        fh.truncate(size)
+    lock = threading.Lock()
+    counter = {'n': 0}
+    todo = list(blocks)
+    fails = []
+
+    def take():
+        with lock:
+            return todo.pop(0) if todo else None
+
+    def fetch_block(start, end):
+        """下完一整块返回 True；中途出错返回 False（已写的字节会从进度里扣掉）。"""
+        for attempt in range(6):
+            pos, written = start, 0
+            try:
+                hdr = {'User-Agent': 'M-IUI-Updater', 'Range': f'bytes={pos}-{end}'}
+                with requests.get(url, headers=hdr, timeout=(8, 45), stream=True) as up:
+                    if up.status_code != 206:
+                        raise RuntimeError('不支持分段（' + str(up.status_code) + '）')
+                    with open(dst, 'r+b') as fh:
+                        fh.seek(pos)
+                        for chunk in up.iter_content(128 * 1024):
+                            if not chunk:
+                                continue
+                            if pos + len(chunk) > end + 1:
+                                chunk = chunk[:end + 1 - pos]
+                            fh.write(chunk)
+                            pos += len(chunk)
+                            written += len(chunk)
+                            with lock:
+                                counter['n'] += len(chunk)
+                                UPDATE_PROGRESS['got'] = counter['n']
+                if pos == end + 1:
+                    return True
+            except Exception:
+                pass
+            with lock:
+                counter['n'] -= written
+                UPDATE_PROGRESS['got'] = max(0, counter['n'])
+            time.sleep(0.5 + attempt * 0.8)
+        return False
+
+    def worker():
+        while True:
+            b = take()
+            if not b:
+                return
+            if not fetch_block(*b):
+                with lock:
+                    fails.append(b)
+
+    for _ in range(2):      # 第二轮只补失败的块
+        ths = [threading.Thread(target=worker, daemon=True) for _ in range(threads)]
+        for t in ths:
+            t.start()
+        for t in ths:
+            t.join()
+        if not fails:
+            break
+        with lock:
+            todo[:] = list(fails)
+            fails.clear()
+    if fails:
+        raise RuntimeError(f'{len(fails)} 个分块没下下来')
+    if os.path.getsize(dst) != size:
+        raise RuntimeError('文件大小不对')
+    return size
+
+
+def _download_one(url, dst, expect=0, threads=6):
+    size, ranged = 0, False
+    try:
+        with requests.get(url, headers={'User-Agent': 'M-IUI-Updater', 'Range': 'bytes=0-0'},
+                          timeout=(6, 15), stream=True) as probe:
+            if probe.status_code == 206:
+                cr = probe.headers.get('Content-Range') or ''
+                if '/' in cr:
+                    try:
+                        size = int(cr.rsplit('/', 1)[1])
+                    except Exception:
+                        size = 0
+                ranged = size > 0
+            elif probe.status_code == 200:
+                size = int(probe.headers.get('Content-Length') or 0)
+    except Exception:
+        ranged = False
+    UPDATE_PROGRESS.update(total=size or expect, got=0)
+    if ranged and size >= 8 * 1024 * 1024:
+        try:
+            return _download_par(url, dst, size, threads)
+        except Exception:
+            UPDATE_PROGRESS['got'] = 0
+    return _download_seq(url, dst, expect)
+
+
+def _fetch_update(urls, dst, expect=0):
+    """按顺序试下载源，全失败才报错。"""
+    last = ''
+    for url in urls:
+        UPDATE_PROGRESS.update(stage='downloading', got=0, total=expect, started=time.time(), src=url)
+        try:
+            got = _download_one(url, dst, expect)
+            if expect and got < expect * 0.98:
+                raise RuntimeError(f'只下到 {got}/{expect} 字节')
+            if got < 5 * 1024 * 1024:
+                raise RuntimeError('文件太小，可能没下完整')
+            UPDATE_PROGRESS.update(stage='done', got=got)
+            return got
+        except Exception as exc:
+            last = type(exc).__name__ + ' ' + str(exc)[:80]
+            UPDATE_PROGRESS.update(stage='retry', got=0)
+            try:
+                if os.path.exists(dst):
+                    os.remove(dst)
+            except Exception:
+                pass
+    UPDATE_PROGRESS.update(stage='failed')
+    raise RuntimeError(last or '所有下载源都失败')
 
 
 def _ver_key(v):
@@ -1644,6 +1801,7 @@ def api_update_check():
                 published=rel.get('published_at') or '',
             )
             out['has_update'] = bool(asset) and _newer(tag, cur)
+            out['downloads'] = _mirror_urls(out['download'])
             if not asset:
                 out['error'] = '这个 Release 里没有 exe'
     except Exception as exc:
@@ -1658,41 +1816,43 @@ def api_update_check():
 @app.route('/api/update/download', methods=['POST'])
 def api_update_download():
     """只允许下本仓库 Release 里的文件，避免变成任意 URL 下载器。"""
-    url = str((request.get_json(silent=True) or {}).get('url') or '')
-    allowed = (f'https://github.com/{GITHUB_REPO}/releases/download/',
-               f'https://api.github.com/repos/{GITHUB_REPO}/releases/assets/')
-    if not url.startswith(allowed):
+    body = request.get_json(silent=True) or {}
+    urls = body.get('urls')
+    if not isinstance(urls, list):
+        urls = _mirror_urls(str(body.get('url') or ''))
+    urls = [str(u) for u in urls if str(u)]
+    allowed = f'github.com/{GITHUB_REPO}/releases/download/'
+    urls = [u for u in urls if allowed in u]
+    if not urls:
         return jsonify({'ok': False, 'error': '下载地址不合法'}), 400
 
+    expect = int(body.get('size') or 0)
     os.makedirs(UPDATE_DIR, exist_ok=True)
     dst = os.path.join(UPDATE_DIR, 'M-IUI.new.exe')
     part = dst + '.part'
     try:
         if os.path.exists(part):
             os.remove(part)
-        got = 0
-        with requests.get(url, headers={'User-Agent': 'M-IUI-Updater'}, stream=True,
-                          timeout=(8, 120), allow_redirects=True) as up:
-            if up.status_code != 200:
-                return jsonify({'ok': False, 'error': f'下载失败（{up.status_code}）'})
-            total = int(up.headers.get('Content-Length') or 0)
-            with open(part, 'wb') as fh:
-                for chunk in up.iter_content(256 * 1024):
-                    if chunk:
-                        fh.write(chunk)
-                        got += len(chunk)
-        if got < 5 * 1024 * 1024:
-            os.remove(part)
-            return jsonify({'ok': False, 'error': '文件太小，可能没下完整'})
+        got = _fetch_update(urls, part, expect)
         os.replace(part, dst)
-        return jsonify({'ok': True, 'size': got, 'total': total})
+        return jsonify({'ok': True, 'size': got, 'total': expect or got})
     except Exception as exc:
         try:
             if os.path.exists(part):
                 os.remove(part)
         except Exception:
             pass
-        return jsonify({'ok': False, 'error': '下载出错（' + type(exc).__name__ + '）'})
+        return jsonify({'ok': False, 'error': '下载出错（' + str(exc)[:120] + '）'})
+
+
+@app.route('/api/update/progress')
+def api_update_progress():
+    p = dict(UPDATE_PROGRESS)
+    elapsed = time.time() - (p.get('started') or time.time())
+    got = p.get('got') or 0
+    p['speed'] = int(got / elapsed / 1024) if elapsed > 0.6 and got else 0
+    p['percent'] = round(min(got, p['total']) * 100.0 / p['total'], 1) if p.get('total') else 0
+    return jsonify(p)
 
 
 @app.route('/api/update/apply', methods=['POST'])
@@ -1704,34 +1864,47 @@ def api_update_apply():
         return jsonify({'ok': False, 'error': '还没有下载好更新包'}), 400
 
     target = sys.executable
-    bat = os.path.join(UPDATE_DIR, 'apply_update.bat')
-    lines = [
-        '@echo off',
-        'setlocal',
-        f'set "SRC={src}"',
-        f'set "DST={target}"',
-        ':wait',
-        'ping -n 2 127.0.0.1 >nul',
-        'tasklist /FI "IMAGENAME eq M-IUI.exe" 2>nul | find /I "M-IUI.exe" >nul',
-        'if not errorlevel 1 goto wait',
-        'copy /y "%DST%" "%DST%.old" >nul 2>nul',
-        'move /y "%SRC%" "%DST%" >nul 2>nul',
-        'if errorlevel 1 (',
-        '  copy /y "%DST%.old" "%DST%" >nul 2>nul',
-        '  start "" "%DST%"',
-        '  exit /b 1',
-        ')',
-        'start "" "%DST%"',
-        'exit /b 0',
-    ]
+    ps1 = os.path.join(UPDATE_DIR, 'apply_update.ps1')
+    log = os.path.join(UPDATE_DIR, 'apply.log')
+
+    def q(p):
+        return p.replace("'", "''")
+
+    content = '\r\n'.join([
+        "$ErrorActionPreference = 'SilentlyContinue'",
+        f"$src = '{q(src)}'",
+        f"$dst = '{q(target)}'",
+        f"$log = '{q(log)}'",
+        f"$proc = '{q(os.path.splitext(os.path.basename(target))[0])}'",
+        'function Note($m) { "$(Get-Date -Format \'HH:mm:ss\') $m" | Out-File -LiteralPath $log -Append -Encoding utf8 }',
+        "Note 'start'",
+        "while (Get-Process -Name $proc -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 600 }",
+        "Note 'exited'",
+        "$ok = $false",
+        'try {',
+        '  Copy-Item -LiteralPath $dst -Destination ($dst + ".old") -Force',
+        '  Move-Item -LiteralPath $src -Destination $dst -Force',
+        '  $ok = $true',
+        '  Note "moved"',
+        '} catch {',
+        '  Note ("fail: " + $_.Exception.Message)',
+        '}',
+        'if (-not $ok) { Copy-Item -LiteralPath ($dst + ".old") -Destination $dst -Force }',
+        'Start-Process -FilePath $dst',
+        "Note 'end'",
+        '',
+    ])
     try:
-        with open(bat, 'w', encoding='utf-8') as fh:
-            fh.write('\r\n'.join(lines) + '\r\n')
+        with open(ps1, 'w', encoding='utf-8') as fh:
+            fh.write(content)
         flags = 0
         if os.name == 'nt':
-            flags = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | getattr(subprocess, 'DETACHED_PROCESS', 0)
-        subprocess.Popen(['cmd', '/c', bat], cwd=UPDATE_DIR, close_fds=True,
-                         creationflags=flags, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            # 必须给个隐藏控制台：DETACHED_PROCESS 下 PowerShell 会直接退出，不执行脚本
+            flags = getattr(subprocess, 'CREATE_NO_WINDOW', 0) | getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+        subprocess.Popen(['powershell', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                          '-WindowStyle', 'Hidden', '-File', ps1],
+                         cwd=UPDATE_DIR, close_fds=True, creationflags=flags,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as exc:
         return jsonify({'ok': False, 'error': '替换失败（' + type(exc).__name__ + '）'})
     return jsonify({'ok': True, 'target': target})

@@ -2415,10 +2415,20 @@ async function doUpdate() {
   btn.textContent = '下载中…';
   const mb = info.size ? Math.round(info.size / 1048576) : 0;
   note.textContent = '正在下载更新包' + (mb ? `（约 ${mb} MB）` : '') + '…';
+  const timer = setInterval(async () => {
+    try {
+      const p = await fetch('/api/update/progress', { cache: 'no-store' }).then(r => r.json());
+      if (!p.total) { note.textContent = '已下载 ' + (p.got / 1048576).toFixed(1) + ' MB…'; return; }
+      const pct = Math.min(100, p.percent || 0);
+      note.textContent = `正在下载 ${pct}%（${(p.got / 1048576).toFixed(1)}/${(p.total / 1048576).toFixed(1)} MB`
+        + (p.speed ? `，${p.speed} KB/s` : '') + '）…';
+    } catch (e) { /* 忽略 */ }
+  }, 800);
   const d = await fetch('/api/update/download', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ url: info.download }),
+    body: JSON.stringify({ urls: info.downloads || [info.download], size: info.size || 0 }),
   }).then(r => r.json()).catch(() => ({ ok: false, error: '网络错误' }));
+  clearInterval(timer);
   if (!d.ok) {
     btn.disabled = false; btn.textContent = '更新到 v' + info.latest;
     note.textContent = '下载失败：' + (d.error || '未知原因');
