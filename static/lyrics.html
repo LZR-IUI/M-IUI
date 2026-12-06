@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>M-IUI 桌面歌词</title>
+<style>
+:root{
+  --accent:#F2709C;
+  --accent2:#FFB067;
+  --grad:linear-gradient(100deg,#FFB067,#F2709C);
+  --dl-size:34px;
+  --dl-color:#ffffff;
+  --dl-stroke:rgba(12,10,20,.55);
+  --dl-shadow:rgba(0,0,0,.62);
+  /* 磨砂玻璃（深色版：白字时用） */
+  --dl-bg:linear-gradient(180deg,rgba(26,22,34,.34),rgba(10,8,16,.22));
+  --dl-hi:rgba(255,255,255,.26);
+  --dl-edge:rgba(255,255,255,.55);
+  --dl-ring:rgba(255,255,255,.18);
+  --dl-outer:0 16px 44px rgba(12,8,20,.28);
+}
+/* 浅色玻璃：深色字时用 */
+.stage.on-light{
+  --dl-bg:linear-gradient(180deg,rgba(255,255,255,.76),rgba(255,255,255,.54));
+  --dl-hi:rgba(255,255,255,.90);
+  --dl-edge:#ffffff;
+  --dl-ring:rgba(255,255,255,.92);
+  --dl-outer:0 14px 38px rgba(60,44,82,.20);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:transparent !important;overflow:hidden}
+body{
+  display:flex;align-items:center;justify-content:center;
+  font-family:'Inter','Microsoft YaHei',system-ui,sans-serif;
+  -webkit-user-select:none;user-select:none;
+  background:transparent !important;
+}
+/* 纯文字：没有底色、没有边框，只有字（靠描边和投影保证任何背景上都清晰） */
+.stage{
+  position:relative;
+  flex:0 0 auto;
+  width:100%;
+  height:auto;                /* 由内容撑开，窗口高度以它为准 */
+  max-width:100%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  gap:calc(var(--dl-size) * .16);
+  padding:calc(var(--dl-size) * .18) 40px;
+  overflow:hidden;
+  cursor:move;
+  background:none;
+  box-shadow:none;
+}
+.stage.locked{cursor:default}
+
+.cur{
+  position:relative;z-index:1;
+  max-width:100%;
+  font-size:var(--dl-size);
+  font-weight:800;letter-spacing:1.5px;line-height:1.22;
+  color:var(--dl-color);
+  -webkit-text-stroke:.058em var(--dl-stroke);
+  paint-order:stroke fill;
+  text-shadow:0 2px 18px var(--dl-shadow), 0 1px 5px var(--dl-shadow), 0 0 34px var(--dl-shadow);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:font-size .16s ease,color .16s ease;
+}
+.next{
+  position:relative;z-index:1;
+  max-width:100%;
+  font-size:calc(var(--dl-size) * .44);
+  font-weight:500;letter-spacing:.8px;
+  color:var(--dl-color);
+  opacity:.74;
+  -webkit-text-stroke:.05em var(--dl-stroke);
+  paint-order:stroke fill;
+  text-shadow:0 1px 8px var(--dl-shadow);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+  transition:font-size .16s ease,color .16s ease;
+}
+.idle .cur{font-size:calc(var(--dl-size) * .62);font-weight:600;letter-spacing:1px;opacity:.94}
+.idle .next{font-size:calc(var(--dl-size) * .36);opacity:.55}
+</style>
+</head>
+<body>
+<div class="stage pywebview-drag-region" id="stage">
+  <div class="cur pywebview-drag-region" id="cur">M-IUI</div>
+  <div class="next pywebview-drag-region" id="nxt">在主窗口播放歌曲，这里会显示歌词</div>
+</div>
+<script>
+/* 主题：跟随主窗口选择的配色（同源 localStorage） */
+(function(){
+  const hex2rgb = (h) => {
+    const s = String(h || '').replace('#','');
+    if(s.length !== 6) return null;
+    return [parseInt(s.slice(0,2),16), parseInt(s.slice(2,4),16), parseInt(s.slice(4,6),16)].join(',');
+  };
+  try{
+    const raw = localStorage.getItem('miui_theme');
+    if(!raw) return;
+    const t = JSON.parse(raw);
+    if(!t || !t.a || !t.b) return;
+    const r = document.documentElement.style;
+    r.setProperty('--accent', t.a);
+    r.setProperty('--accent2', t.b);
+    r.setProperty('--grad', `linear-gradient(100deg,${t.b},${t.a})`);
+    const rgb = hex2rgb(t.a);
+    if(rgb) r.setProperty('--accent-rgb', rgb);
+  }catch(e){}
+})();
+
+const curEl = document.getElementById('cur');
+const nxtEl = document.getElementById('nxt');
+const stage = document.getElementById('stage');
+
+/* ---------------- 外观设置：字号 / 颜色 / 锁定（主窗口设置面板写入） ---------------- */
+const DL_KEY = 'miui_dl';
+const DL_DEF = { size:34, color:'#ffffff', lock:false };
+
+function normHex(c){
+  c = String(c || '').trim();
+  if(/^#[0-9a-fA-F]{6}$/.test(c)) return c.toLowerCase();
+  if(/^#[0-9a-fA-F]{3}$/.test(c)) return ('#'+c[1]+c[1]+c[2]+c[2]+c[3]+c[3]).toLowerCase();
+  return DL_DEF.color;
+}
+function lum(hex){
+  const n = parseInt(hex.slice(1), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return (0.299*r + 0.587*g + 0.114*b) / 255;
+}
+function applyDl(cfg){
+  const size = Math.max(18, Math.min(72, Number(cfg && cfg.size) || DL_DEF.size));
+  const color = normHex(cfg && cfg.color);
+  const lock = !!(cfg && cfg.lock);
+  const r = document.documentElement.style;
+  r.setProperty('--dl-size', size + 'px');
+  r.setProperty('--dl-color', color);
+  const light = lum(color) > 0.55;
+  r.setProperty('--dl-stroke', light ? 'rgba(12,10,20,.55)' : 'rgba(255,255,255,.62)');
+  r.setProperty('--dl-shadow', light ? 'rgba(0,0,0,.60)' : 'rgba(255,255,255,.34)');
+  stage.classList.toggle('on-light', !light);
+  stage.classList.toggle('locked', lock);
+  stage.classList.toggle('pywebview-drag-region', !lock);
+  curEl.classList.toggle('pywebview-drag-region', !lock);
+  nxtEl.classList.toggle('pywebview-drag-region', !lock);
+  try{ scheduleSize(); }catch(e){}     // 字号变了，胶囊跟着重新量一次
+}
+function readDl(){
+  try{
+    const raw = localStorage.getItem(DL_KEY);
+    return raw ? JSON.parse(raw) : DL_DEF;
+  }catch(e){ return DL_DEF; }
+}
+applyDl(readDl());
+window.addEventListener('storage', (e) => {
+  if(!e.key || e.key === DL_KEY) applyDl(readDl());
+});
+
+/* ---------------- 歌词同步 ---------------- */
+let st = { token:'', time:0, playing:false, updated:0, title:'', artist:'' };
+let lines = [];
+let loadedToken = '';
+
+function parseLRC(text){
+  if(!text) return [];
+  /* 制作人员名单（作词/作曲/吉他/贝斯/混音…）不是唱的歌词，桌面歌词里不显示 */
+  const META = /^(作词|作曲|编曲|制作人|制作|词|曲|吉他|贝斯|鼓|键盘|弦乐|和声|合声|录音师|录音助理|录音|混音|母带|监制|出品|发行|统筹|企划|配唱|人声|助理|OP|SP|ISRC|Producer|Composer|Lyricist|Arranger|Guitar|Bass|Drum|Piano|Strings|Vocals|Mixing|Mastering|Engineer|Recorded)\s*[:：]/i;
+  const out = [];
+  for(const line of text.split('\n')){
+    const times = [...line.matchAll(/\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]/g)];
+    const content = line.replace(/\[[^\]]*\]/g,'').trim();
+    if(!content) continue;
+    if(META.test(content)) continue;
+    for(const m of times){
+      out.push({ t:(+m[1])*60 + (+m[2]) + (m[3] ? +('0.'+m[3]) : 0), text:content });
+    }
+  }
+  return out.sort((a,b)=>a.t-b.t);
+}
+
+async function pullState(){
+  try{
+    const s = await fetch('/api/playback', { cache:'no-store' }).then(r => r.json());
+    st = s || st;
+    if(st.token && st.token !== loadedToken){
+      loadedToken = st.token;
+      lines = [];
+      try{
+        const { lyric } = await fetch(`/api/lyric/${st.token}`, { cache:'no-store' }).then(r => r.json());
+        lines = parseLRC(lyric);
+      }catch(e){ lines = []; }
+    }
+    if(!st.token){ loadedToken = ''; lines = []; }
+  }catch(e){}
+}
+
+function playHead(){
+  return st.time + (st.playing ? (Date.now()/1000 - st.updated) : 0);
+}
+
+let lastText = '';
+function render(){
+  if(!st.token){
+    stage.classList.add('idle');
+    setLine('M-IUI', '在主窗口播放歌曲，这里会显示歌词');
+    return;
+  }
+  if(!lines.length){
+    stage.classList.add('idle');
+    setLine(st.title || '正在播放', st.artist || '暂无歌词');
+    return;
+  }
+  stage.classList.remove('idle');
+  const t = playHead();
+  let i = -1;
+  for(let k=0;k<lines.length;k++){ if(lines[k].t <= t + 0.15) i = k; else break; }
+  if(i < 0){ setLine(st.title || '…', lines[0].text); return; }
+  const text = lines[i].text;
+  if(text === lastText) return;
+  lastText = text;
+  setLine(text, (lines[i+1] || {}).text || '');
+}
+
+function setLine(a, b){
+  if(curEl.textContent !== a) curEl.textContent = a;
+  if(nxtEl.textContent !== b) nxtEl.textContent = b;
+  scheduleSize();
+}
+
+/* ---------------- 胶囊尺寸上报：窗口收到刚好包住它，不再固定占一大片 ---------------- */
+let lastSize = { w: 0, h: 0 };
+let sizeTimer = 0;
+function reportSize(){
+  const r = stage.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(r.width * dpr);
+  const h = Math.round(r.height * dpr);
+  if (Math.abs(w - lastSize.w) < 3 && Math.abs(h - lastSize.h) < 3) return;
+  lastSize = { w, h };
+  fetch('/api/lyrics/size', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ w, h }),
+  }).catch(() => {});
+}
+function scheduleSize(){
+  clearTimeout(sizeTimer);
+  sizeTimer = setTimeout(reportSize, 110);
+}
+window.addEventListener('resize', scheduleSize);
+setInterval(reportSize, 1500);
+setTimeout(reportSize, 300);
+
+pullState();
+setInterval(pullState, 800);
+setInterval(render, 120);
+render();
+</script>
+</body>
+</html>

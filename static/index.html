@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>M-IUI</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;450;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body data-view="home" data-bg="none">
+<div id="bgLayer"></div>
+<div class="grain"></div>
+
+<div class="titlebar pywebview-drag-region">
+  <div class="tb-brand pywebview-drag-region">
+    <span class="tb-dot"></span><span class="tb-name">M-IUI</span>
+  </div>
+  <div class="tb-actions">
+    <button id="minBtn" class="tb-btn" title="最小化到任务栏">&#8211;</button>
+    <button id="maxBtn" class="tb-btn" title="最大化">&#9744;</button>
+    <button id="closeBtn" class="tb-btn close" title="关闭">&#10005;</button>
+  </div>
+</div>
+
+<div class="theme-pop" id="themePop" hidden>
+  <div class="tp-title">设置</div>
+
+  <div class="tp-sec flat">
+    <div class="tp-sec-title">主题配色</div>
+    <div class="tp-swatches" id="tpSwatches"></div>
+    <div class="tp-custom">
+      <label>主色<input type="color" id="tpA" value="#F2709C"></label>
+      <label>辅色<input type="color" id="tpB" value="#FFB067"></label>
+    </div>
+  </div>
+
+  <div class="tp-glass">
+    <label for="tpGlass">玻璃浓度<span id="tpGlassVal">30%</span></label>
+    <input type="range" id="tpGlass" min="0" max="100" step="2" value="30">
+  </div>
+
+  <div class="tp-sec">
+    <div class="tp-sec-title">副标题</div>
+    <input class="tp-input" id="tpSubtitle" type="text" maxlength="40" spellcheck="false"
+           placeholder="M-IUI · powered by musicdl">
+    <div class="tp-hint">显示在左上角标题下面，留空则用默认文字</div>
+  </div>
+
+  <div class="tp-sec">
+    <div class="tp-sec-title">文字</div>
+    <div class="tp-glass">
+      <label for="tpWeight">字体粗细<span id="tpWeightVal">标准</span></label>
+      <input type="range" id="tpWeight" min="0" max="100" step="5" value="35">
+    </div>
+  </div>
+
+  <div class="tp-sec">
+    <div class="tp-sec-title">播放</div>
+    <div class="tp-bg-row">
+      <label class="tp-check"><input type="checkbox" id="autoFav" checked><i></i><span>启动后随机播放收藏</span></label>
+    </div>
+    <div class="tp-hint">每次打开应用，从收藏里随机挑一首开始放；关掉就是安静启动。</div>
+  </div>
+
+  <div class="tp-sec">
+    <div class="tp-sec-title">桌面歌词</div>
+    <div class="tp-glass">
+      <label for="dlSize">字号<span id="dlSizeVal">34px</span></label>
+      <input type="range" id="dlSize" min="18" max="72" step="1" value="34">
+    </div>
+    <div class="tp-dl-colors" id="dlColors"></div>
+    <div class="tp-bg-row tp-dl-row">
+      <label class="tp-check"><input type="checkbox" id="dlLock"><i></i><span>锁定位置</span></label>
+      <label class="tp-check"><input type="checkbox" id="dlOn"><i></i><span>显示歌词</span></label>
+    </div>
+    <div class="tp-hint">锁定后歌词窗不能被拖动，免得误碰移了位；字号与颜色即时生效。</div>
+  </div>
+
+  <div class="tp-sec">
+    <div class="tp-sec-title">背景</div>
+    <div class="tp-bg-row">
+      <button class="tp-mini" id="bgPick" type="button">上传图片</button>
+      <button class="tp-mini" id="bgClear" type="button">清除</button>
+      <label class="tp-check"><input type="checkbox" id="bgBlur" checked><i></i><span>毛玻璃</span></label>
+    </div>
+    <div class="tp-glass">
+      <label for="tpBlur">模糊<span id="tpBlurVal">18px</span></label>
+      <input type="range" id="tpBlur" min="0" max="40" step="1" value="18">
+    </div>
+    <div class="tp-glass">
+      <label for="tpBgAlpha">底色浓度<span id="tpBgAlphaVal">100%</span></label>
+      <input type="range" id="tpBgAlpha" min="10" max="100" step="2" value="100">
+    </div>
+    <input type="file" id="bgFile" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
+  </div>
+
+  <div class="tp-sec">
+    <div class="tp-sec-title">音源</div>
+    <div class="tp-src-line">
+      <span class="tp-src-ver" id="srcVer">musicdl —</span>
+      <button class="tp-mini" id="srcProbe" title="用固定关键词把四个音源各跑一遍">体检</button>
+      <button class="tp-mini" id="srcUpdate" title="从 PyPI 拉取最新 musicdl">检查更新</button>
+    </div>
+    <div class="tp-src-list" id="srcHealth"></div>
+    <div class="tp-hint" id="srcNote">音源解析规则随上游 musicdl 更新，平台改版后这里有新版就点更新，重启生效。</div>
+  </div>
+
+  <div class="tp-sec">
+    <div class="tp-sec-title">数据同步</div>
+    <div class="tp-sync-row">
+      <span class="tp-sync-state" id="syncState" data-on="0">未开启</span>
+      <button class="tp-mini" id="syncNow" type="button">立即同步</button>
+      <button class="tp-mini" id="syncCfg" type="button">设置</button>
+    </div>
+    <div class="tp-hint" id="syncNote">收藏、歌单和外观设置存到你自己的 GitHub 私有仓库，换设备填同一个仓库就自动恢复。</div>
+  </div>
+
+  <div class="tp-sec">
+    <div class="tp-sec-title">版本</div>
+    <div class="tp-sync-row">
+      <span class="tp-sync-state" id="verNow" data-on="0">v—</span>
+      <button class="tp-mini" id="updBtn" type="button">检查更新</button>
+    </div>
+    <div class="tp-hint" id="updNote">有新版本会在这里提示，点一下就能下载并自动重启。</div>
+  </div>
+
+  <button class="tp-reset" id="tpReset">恢复默认</button>
+</div>
+
+<header class="topbar">
+  <div class="brand" id="brandBtn" title="设置" role="button" tabindex="0">
+    <div class="brand-mark" id="brandMark">
+      <span></span><span></span><span></span><span></span><span></span>
+    </div>
+    <div class="brand-text">
+      <h1>M-IUI</h1>
+      <p id="brandSub">M-IUI · powered by musicdl</p>
+    </div>
+  </div>
+
+  <button class="back-btn" id="backBtn" type="button" hidden>
+    <svg viewBox="0 0 24 24" width="13" height="13"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span>返回</span>
+  </button>
+
+  <div class="top-right">
+    <form class="search" id="searchForm" autocomplete="off">
+      <svg class="search-icon" viewBox="0 0 24 24" width="18" height="18"><circle cx="11" cy="11" r="7" fill="none" stroke="currentColor" stroke-width="2"/><line x1="16.5" y1="16.5" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      <input id="searchInput" type="text" placeholder="搜索歌曲、艺人…" spellcheck="false">
+      <button type="submit" id="searchBtn">搜索</button>
+    </form>
+    <div class="src-row">
+      <span class="src-hint" id="searchStatus"></span>
+      <button class="src-btn" id="sourceBtn" type="button" title="选择音乐源">
+        <svg viewBox="0 0 24 24" width="12" height="12"><path d="M4 18h3V9H4v9zm6.5 0h3V5h-3v13zM17 18h3v-6h-3v6z" fill="currentColor"/></svg>
+        <span>音乐源</span>
+        <b id="srcCount">0/0</b>
+        <svg class="caret" viewBox="0 0 24 24" width="10" height="10"><path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="results-wrap">
+  <div class="results-head" id="resultsHead" hidden>
+    <span class="col col-cover"></span>
+    <span class="col col-title">曲目</span>
+    <span class="col col-album">专辑</span>
+    <span class="col col-dur">时长</span>
+    <span class="col col-size">大小</span>
+    <span class="col col-src">来源</span>
+    <span class="col col-act"></span>
+  </div>
+  <ul class="results" id="results"></ul>
+
+  <div class="more-wrap" id="moreWrap" hidden>
+    <button class="more-btn" id="moreBtn">查看更多</button>
+  </div>
+
+  <div class="placeholder" id="placeholder">
+    <div class="placeholder-viz">
+      <span></span><span></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+    <h2>从一句歌词开始</h2>
+    <p>输入关键词，结果会随搜索逐条浮现 —— 不必等待整页加载。</p>
+  </div>
+</main>
+
+<!-- 主页：只放当前歌曲的实时歌词 -->
+<section class="home-view" id="homeView">
+  <div class="home-lyrics" id="homeLyrics">
+    <div class="hl-list" id="hlList">
+      <div class="hl-empty">从一句歌词开始</div>
+    </div>
+  </div>
+</section>
+
+<!-- Lyrics panel -->
+<aside class="lyrics-panel" id="lyricsPanel">
+  <div class="lyrics-head">
+    <span>歌词</span>
+    <button id="lyricsClose" aria-label="关闭歌词">✕</button>
+  </div>
+  <div class="lyrics-scroll" id="lyricsScroll"></div>
+</aside>
+
+<!-- Downloads drawer -->
+<aside class="dl-drawer" id="dlDrawer">
+  <div class="dl-head">
+    <span>下载</span>
+    <button id="dlClose" aria-label="关闭下载面板">✕</button>
+  </div>
+  <ul class="dl-list" id="dlList"><li class="dl-empty">还没有下载。<br>在搜索结果里点每行右侧的 ⬇，歌曲就存到本机 downloads 文件夹。</li></ul>
+</aside>
+
+<!-- Favorites drawer -->
+<aside class="dl-drawer fav-drawer" id="favDrawer">
+  <div class="dl-head">
+    <span>我的收藏 <em id="favCount">0</em></span>
+    <div class="dl-tools">
+      <button id="favPlayAll" class="dl-tool" title="顺序播放">
+        <svg viewBox="0 0 24 24" width="15" height="15"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>
+      </button>
+      <button id="favShuffle" class="dl-tool" title="随机播放">
+        <svg viewBox="0 0 24 24" width="15" height="15"><path d="M17 3l4 4-4 4M21 7h-4.5c-1.6 0-3 .9-4 2.3L9 15.7C8 17.1 6.6 18 5 18H3M17 13l4 4-4 4M21 17h-4.5c-1.6 0-3-.9-4-2.3l-1-1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+      <button id="favShare" class="dl-tool" title="导出分享链接（换设备时用）">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M10 13a4.5 4.5 0 0 0 6.4 0l2.4-2.4a4.5 4.5 0 0 0-6.4-6.4L11 5.6"/>
+          <path d="M14 11a4.5 4.5 0 0 0-6.4 0L5.2 13.4a4.5 4.5 0 0 0 6.4 6.4L13 18.4"/>
+        </svg>
+      </button>
+      <button id="favImport" class="dl-tool" title="导入分享链接">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M5 19.5h14"/>
+        </svg>
+      </button>
+      <button id="favView" class="dl-tool" title="切换列表 / 网格">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+          <path d="M5 7h14M5 12h14M5 17h14"/>
+        </svg>
+      </button>
+      <button id="favClose" class="dl-tool plain" aria-label="关闭收藏面板">✕</button>
+    </div>
+  </div>
+  <div class="fav-folderbar">
+    <div class="fav-folders" id="favFolders"></div>
+    <button class="fav-newfolder" id="favNewFolder" title="新建收藏文件夹">＋</button>
+  </div>
+  <div class="fav-search">
+    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+      <circle cx="11" cy="11" r="6.2"/><path d="M15.6 15.6L20 20"/>
+    </svg>
+    <input id="favSearch" type="text" placeholder="在收藏里找歌 / 歌手" autocomplete="off" spellcheck="false">
+    <button id="favSearchClear" aria-label="清空" hidden>✕</button>
+  </div>
+  <ul class="dl-list" id="favList"></ul>
+</aside>
+
+<!-- Imported playlists drawer -->
+<aside class="dl-drawer pl-drawer" id="plDrawer">
+  <div class="dl-head">
+    <span>移植歌单 <em id="plCount">0</em></span>
+    <button id="plClose" aria-label="关闭歌单面板">✕</button>
+  </div>
+  <div class="pl-import">
+    <input id="plUrl" type="text" placeholder="粘贴网易云 / QQ音乐歌单链接" autocomplete="off" spellcheck="false">
+    <button id="plImportBtn">导入</button>
+  </div>
+  <div class="fav-actions">
+    <button id="plPlayAll" class="fav-btn">
+      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M8 5v14l11-7z" fill="currentColor"/></svg>顺序播放
+    </button>
+    <button id="plShuffle" class="fav-btn primary">
+      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M17 3l4 4-4 4M21 7h-4.5c-1.6 0-3 .9-4 2.3L9 15.7C8 17.1 6.6 18 5 18H3M17 13l4 4-4 4M21 17h-4.5c-1.6 0-3-.9-4-2.3l-1-1.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>随机播放
+    </button>
+  </div>
+  <ul class="dl-list" id="plList"></ul>
+</aside>
+
+<!-- 播放条上方的横铺律动带 -->
+<div class="viz-strip"><canvas id="vizBg" aria-hidden="true"></canvas></div>
+
+<!-- Now playing bar -->
+<footer class="player" id="player" data-empty="true">
+  <div class="np-meta">
+    <div class="np-cover" id="npCover"><div class="np-cover-fallback">♪</div></div>
+    <div class="np-text">
+      <div class="np-title" id="npTitle">未在播放</div>
+      <div class="np-artist" id="npArtist">选择一首歌开始</div>
+    </div>
+    <button class="np-lyric-btn desk" id="deskLyricBtn" title="桌面歌词">桌</button>
+  </div>
+
+  <div class="np-center">
+    <div class="transport">
+      <button id="prevBtn" class="t-btn skip" aria-label="上一首" title="上一首">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <rect x="4.4" y="5.6" width="2.3" height="12.8" rx="1.15" fill="currentColor"/>
+          <path d="M19.2 7.2v9.6L11 12z" fill="currentColor" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+        </svg>
+      </button>
+      <button id="playBtn" class="t-btn play" aria-label="播放/暂停" title="播放 / 暂停">
+        <svg class="ic-play" viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+          <path d="M9.6 7.4v9.2l7.4-4.6z" fill="#fff" stroke="#fff" stroke-width="3" stroke-linejoin="round"/>
+        </svg>
+        <svg class="ic-pause" viewBox="0 0 24 24" width="23" height="23" aria-hidden="true">
+          <rect x="7.7" y="6.3" width="3.6" height="11.4" rx="1.8" fill="#fff"/>
+          <rect x="12.7" y="6.3" width="3.6" height="11.4" rx="1.8" fill="#fff"/>
+        </svg>
+      </button>
+      <button id="nextBtn" class="t-btn skip" aria-label="下一首" title="下一首">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+          <rect x="17.3" y="5.6" width="2.3" height="12.8" rx="1.15" fill="currentColor"/>
+          <path d="M4.8 7.2v9.6L13 12z" fill="currentColor" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+        </svg>
+      </button>
+    </div>
+    <div class="seek">
+      <span class="time" id="curTime">0:00</span>
+      <div class="seek-track" id="seekTrack"><div class="seek-fill" id="seekFill"></div><div class="seek-knob" id="seekKnob"></div></div>
+      <span class="time" id="durTime">0:00</span>
+    </div>
+  </div>
+
+  <div class="np-right">
+    <button class="np-q-btn" id="queueBtn" type="button" title="播放列表" aria-label="播放列表">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+        <path d="M4.2 6.4h8.4M4.2 11h8.4M4.2 15.6h4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>
+        <path d="M14.8 10.6l5.4 2.7-5.4 2.7z" fill="currentColor" stroke="currentColor" stroke-width="1.1" stroke-linejoin="round"/>
+      </svg>
+      <span class="np-q-badge" id="queueBadge" hidden>3</span>
+    </button>
+    <div class="vol">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor"/></svg>
+      <div class="vol-track" id="volTrack"><div class="vol-fill" id="volFill"></div></div>
+    </div>
+  </div>
+</footer>
+
+<audio id="audio" crossorigin="anonymous"></audio>
+
+<!-- 播放列表（点播放条右侧的列表按钮向上弹出） -->
+<div class="queue-pop" id="queuePop" hidden>
+  <div class="qp-head">
+    <div class="qp-title">播放列表</div>
+    <div class="qp-sub" id="qpSub">—</div>
+  </div>
+  <div class="qp-list" id="qpList"></div>
+</div>
+<div class="toast" id="toast"></div>
+<div class="panel-scrim" id="panelScrim" hidden></div>
+
+<!-- 右侧竖排圆钮：搜索 / 库（收藏·歌单·下载） -->
+<div class="side-rail" id="sideRail">
+  <button class="rail-btn" id="railSearch" type="button" title="搜索">
+    <svg viewBox="0 0 24 24" width="19" height="19"><circle cx="11" cy="11" r="6.8" fill="none" stroke="currentColor" stroke-width="2"/><line x1="16.2" y1="16.2" x2="21" y2="21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+  </button>
+  <button class="rail-btn" id="railLib" type="button" title="收藏 · 歌单 · 下载">
+    <svg viewBox="0 0 24 24" width="19" height="19"><path d="M4 6.5h9M4 12h9M4 17.5h6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="13.6" r="2.5" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M20.5 13.6V6.4l-3.4 1.1" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span class="rail-dot" id="railDot" hidden></span>
+  </button>
+  <div class="rail-menu" id="railMenu">
+    <button class="rail-item" id="railFav" type="button">
+      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 20.2l-1.5-1.36C5.4 14.36 2 11.28 2 7.5 2 4.42 4.42 2 7.5 2c1.74 0 3.41.81 4.5 2.09C13.09 2.81 14.76 2 16.5 2 19.58 2 22 4.42 22 7.5c0 3.78-3.4 6.86-8.5 11.34L12 20.2z" fill="currentColor"/></svg>
+      <span>收藏</span><em id="railFavCount">0</em>
+    </button>
+    <button class="rail-item" id="railPl" type="button">
+      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M4 7h11M4 12h11M4 17h7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="18" cy="14" r="2.4" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M20.4 14V7l-3.2 1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>歌单</span><em id="railPlCount">0</em>
+    </button>
+    <button class="rail-item" id="railDl" type="button">
+      <svg viewBox="0 0 24 24" width="14" height="14"><path d="M12 3v11m0 0l-4-4m4 4l4-4M4 20h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>下载</span><em id="railDlCount">0</em>
+    </button>
+  </div>
+</div>
+
+<div class="quit-modal" id="shareModal" hidden>
+  <div class="quit-card wide">
+    <div class="quit-title" id="shareTitle">收藏分享链接</div>
+    <div class="quit-sub" id="shareHint">复制这串链接，在新设备的收藏面板点「导入」粘贴即可恢复</div>
+    <textarea class="modal-area" id="shareText" spellcheck="false"></textarea>
+    <div class="quit-actions">
+      <button class="quit-btn ghost" id="shareCancel">关闭</button>
+      <button class="quit-btn primary" id="shareOk">复制链接</button>
+    </div>
+  </div>
+</div>
+
+<div class="quit-modal" id="syncModal" hidden>
+  <div class="quit-card wide">
+    <div class="quit-title">数据同步</div>
+    <div class="quit-sub">用一个你自己的 GitHub 私有仓库当中转站，电脑和手机填同一个仓库就互通。</div>
+    <div class="sync-form">
+      <label class="sync-field"><span>访问令牌</span>
+        <input id="syncToken" type="password" placeholder="ghp_… 只授权这一个仓库的令牌" spellcheck="false" autocomplete="off">
+      </label>
+      <label class="sync-field"><span>仓库</span>
+        <input id="syncRepo" type="text" placeholder="留空 = 自动创建 你的账号/M-IUI-Sync" spellcheck="false" autocomplete="off">
+      </label>
+      <label class="sync-field"><span>同步码</span>
+        <input id="syncCode" type="text" placeholder="main" spellcheck="false" autocomplete="off">
+      </label>
+    </div>
+    <div class="sync-info" id="syncInfo">
+      令牌只存在本机 <b>sync_state.json</b> 里，不会上传。仓库必须是私有的；同一个账号想存两套数据才需要换同步码。
+    </div>
+    <div class="quit-actions">
+      <button class="quit-btn ghost" id="syncCancel">关闭</button>
+      <button class="quit-btn primary" id="syncSave">保存并同步</button>
+    </div>
+    <button class="sync-off" id="syncOff" type="button" hidden>关闭同步并清除令牌</button>
+  </div>
+</div>
+
+<div class="quit-modal" id="quitModal" hidden>
+  <div class="quit-card">
+    <div class="quit-icon">&#9835;</div>
+    <div class="quit-title">要关闭 M-IUI 吗？</div>
+    <div class="quit-sub">缩小到任务栏继续播放，或直接退出程序。</div>
+    <div class="quit-actions">
+      <button class="quit-btn ghost" id="quitMin">缩小到任务栏</button>
+      <button class="quit-btn danger" id="quitOk">退出程序</button>
+    </div>
+    <button class="quit-cancel" id="quitCancel">取消</button>
+  </div>
+</div>
+
+<div class="quit-modal" id="inputModal" hidden>
+  <div class="quit-card compact">
+    <div class="quit-title" id="inputTitle">新建文件夹</div>
+    <div class="quit-sub" id="inputHint">给这个收藏文件夹起个名字</div>
+    <input class="modal-input" id="inputField" type="text" maxlength="20" spellcheck="false">
+    <div class="quit-actions">
+      <button class="quit-btn ghost" id="inputCancel">取消</button>
+      <button class="quit-btn primary" id="inputOk">确定</button>
+    </div>
+  </div>
+</div>
+
+<div class="quit-modal" id="pickModal" hidden>
+  <div class="quit-card compact">
+    <div class="quit-title">移动到文件夹</div>
+    <div class="quit-sub" id="pickHint">选一个收藏文件夹</div>
+    <div class="pick-list" id="pickList"></div>
+    <div class="quit-actions">
+      <button class="quit-btn ghost" id="pickCancel">取消</button>
+    </div>
+  </div>
+</div>
+
+<div class="quit-modal" id="sourceModal" hidden>
+  <div class="quit-card compact">
+    <div class="quit-title">音乐源</div>
+    <div class="quit-sub">勾选一起搜索的平台，可多选。</div>
+    <div class="src-list" id="srcList"></div>
+    <div class="quit-actions">
+      <button class="quit-btn ghost" id="srcAll">全选</button>
+      <button class="quit-btn primary" id="srcDone">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- 无边框窗口：四边四角缩放热区 -->
+<div class="rz" data-dir="n"></div>
+<div class="rz" data-dir="s"></div>
+<div class="rz" data-dir="w"></div>
+<div class="rz" data-dir="e"></div>
+<div class="rz" data-dir="nw"></div>
+<div class="rz" data-dir="ne"></div>
+<div class="rz" data-dir="sw"></div>
+<div class="rz" data-dir="se"></div>
+
+<script src="/static/sync-bundle.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/sync-ui.js"></script>
+</body>
+</html>

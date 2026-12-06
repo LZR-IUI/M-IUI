@@ -1,0 +1,8 @@
+# 依赖（运行时）
+flask>=3.1
+requests>=2.32
+musicdl>=2.14
+pywebview>=6.0
+
+# 打包（开发/发布用）
+pyinstaller>=6.10

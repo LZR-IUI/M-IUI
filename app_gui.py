@@ -1,0 +1,672 @@
+# -*- coding: utf-8 -*-
+"""一瑟琴音 · 桌面客户端
+
+单进程运行：Flask 后端跑在子线程里，界面用 WebView2 原生窗口承载，
+没有浏览器地址栏、没有命令行黑窗（由 pythonw.exe 启动）。
+
+关闭窗口 = 退出程序，同时停掉本地服务，不留后台残留进程。
+"""
+import os
+import sys
+import time
+import json
+import socket
+import threading
+import traceback
+import urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+# 打包成 exe：资源在 _MEIPASS，用户数据（webview_data/图标缓存）放在 exe 旁边
+if getattr(sys, 'frozen', False):
+    DATA_DIR = os.path.dirname(sys.executable)
+    RES_DIR = getattr(sys, '_MEIPASS', DATA_DIR)
+else:
+    DATA_DIR = HERE
+    RES_DIR = HERE
+os.chdir(DATA_DIR)
+sys.path.insert(0, HERE)
+if RES_DIR not in sys.path:
+    sys.path.insert(0, RES_DIR)
+
+# 允许用「基础 Python 的 pythonw.exe」直接启动（进程数从 2 降到 1）：
+# 把本地虚拟环境的 site-packages 挂进搜索路径即可，无需激活 venv。
+_VENV_SP = os.path.join(HERE, '.venv', 'Lib', 'site-packages')
+if (not getattr(sys, 'frozen', False)) and os.path.isdir(_VENV_SP) and _VENV_SP not in sys.path:
+    sys.path.insert(0, _VENV_SP)
+
+APP_NAME = 'M-IUI'
+HOST = '127.0.0.1'
+PORT = int(os.environ.get('PORT', 5000))
+URL = f'http://{HOST}:{PORT}/'
+BASE = f'http://{HOST}:{PORT}'
+_glass_env = os.environ.get('WLY_GLASS', '').strip()
+if _glass_env:
+    URL = f'{BASE}/?glass={_glass_env}'
+ICON = os.path.join(RES_DIR, 'icon.ico')
+STORAGE = os.path.join(DATA_DIR, 'webview_data')
+# 窗口透明（毛玻璃）：置 False 可回落到不透明深色底
+TRANSPARENT = os.environ.get('WLY_OPAQUE', '') != '1'
+# 玻璃浓度：AABBGGRR，越低越透（0x4D≈30% 白，0x66≈40% 白，0x8C≈55% 白）
+GLASS_TINT = 0x4DFFFFFF
+
+_server = None
+_owns_server = False
+_main_win = None
+_lyrics_win = None
+
+
+def _hwnd_of(title):
+    import ctypes
+    return ctypes.windll.user32.FindWindowW(None, title)
+
+
+def _is_zoomed():
+    import ctypes
+    hwnd = _hwnd_of(APP_NAME)
+    return bool(hwnd and ctypes.windll.user32.IsZoomed(hwnd))
+
+
+_RZ = {'on': False}      # 无边框窗口拖边缩放的状态
+
+
+def _win_rect(hwnd):
+    r = wintypes.RECT()
+    _U32.GetWindowRect(hwnd, ctypes.byref(r))
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
+class Bridge:
+    """暴露给页面的窗口控制（无边框自绘标题栏用）"""
+
+    def minimize(self):
+        """最小化到任务栏（无边框窗口用 ShowWindow 兜底）。"""
+        try:
+            if _main_win:
+                _main_win.minimize()
+        except Exception:
+            pass
+        try:
+            import ctypes
+            hwnd = _hwnd_of(APP_NAME)
+            if hwnd:
+                ctypes.windll.user32.ShowWindow(hwnd, 6)   # SW_MINIMIZE
+        except Exception:
+            pass
+
+    def maximize(self):
+        try:
+            if not _main_win:
+                return False
+            if _is_zoomed():
+                _main_win.restore()
+            else:
+                _main_win.maximize()
+            return _is_zoomed()
+        except Exception:
+            return False
+
+    def close(self):
+        try:
+            if _main_win:
+                _main_win.destroy()
+        except Exception:
+            pass
+
+    # ---- 无边框窗口的边缘缩放 -------------------------------------------
+    def resize_begin(self, direction, sx, sy):
+        """记下起始窗口矩形；direction 形如 n/s/e/w/ne/sw/se/nw。"""
+        try:
+            hwnd = _hwnd_of(APP_NAME)
+            if not hwnd:
+                return False
+            dpi = 96
+            try:
+                _U32.GetDpiForWindow.restype = ctypes.c_uint
+                _U32.GetDpiForWindow.argtypes = [wintypes.HWND]
+                dpi = _U32.GetDpiForWindow(hwnd) or 96
+            except Exception:
+                pass
+            _RZ.update(on=True, dir=str(direction or ''),
+                       sx=float(sx), sy=float(sy), hwnd=hwnd,
+                       rect=_win_rect(hwnd), scale=max(0.5, dpi / 96.0))
+            return True
+        except Exception:
+            return False
+
+    def resize_move(self, sx, sy):
+        if not _RZ.get('on'):
+            return False
+        try:
+            d = _RZ
+            s = d['scale']
+            dx = int((float(sx) - d['sx']) * s)
+            dy = int((float(sy) - d['sy']) * s)
+            l, t, w, h = d['rect']
+            dirs = d['dir']
+            minw, minh = int(880 * s), int(600 * s)
+            if 'e' in dirs:
+                w = max(minw, w + dx)
+            if 's' in dirs:
+                h = max(minh, h + dy)
+            if 'w' in dirs:
+                nw = max(minw, w - dx)
+                l = l + (w - nw)
+                w = nw
+            if 'n' in dirs:
+                nh = max(minh, h - dy)
+                t = t + (h - nh)
+                h = nh
+            sw, sh = _U32.GetSystemMetrics(0), _U32.GetSystemMetrics(1)
+            l = max(-w + 120, min(sw - 120, l))
+            t = max(0, min(sh - 60, t))
+            _U32.SetWindowPos(d['hwnd'], 0, l, t, w, h, 0x0004 | 0x0010)
+            return True
+        except Exception:
+            return False
+
+    def resize_end(self):
+        _RZ['on'] = False
+        return True
+
+
+LYR_TITLE = 'M-IUI Lyrics'
+LYR_W, LYR_H = 900, 132
+LYR_TINT = 0x4DFFFFFF      # AABBGGRR：白 30% 的 Acrylic
+
+
+def _snapshot_windows(title):
+    """枚举标题完全等于 title 的所有顶层窗口句柄。"""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    out = []
+
+    def cb(hwnd, _):
+        n = u.GetWindowTextLengthW(hwnd)
+        if n:
+            buf = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(hwnd, buf, n + 1)
+            if buf.value == title:
+                out.append(int(hwnd))
+        return True
+
+    u.EnumWindows(PROC(cb), 0)
+    return out
+
+
+def _sweep_ghost_lyrics(win, title=LYR_TITLE):
+    """pywebview 建透明窗时会多留一个同名副本，屏幕上就成了「两份歌词」。
+
+    做法：把本体窗口临时改个独有标题，剩下的同名窗口全是副本，直接收起。
+    返回本体窗口句柄（认不出来就退回第一个同名窗口）。
+    """
+    import ctypes
+    u = ctypes.windll.user32
+    before = _snapshot_windows(title)
+    if not before:
+        return 0
+    if len(before) == 1:
+        return before[0]
+    tag = '%s#%d' % (title, int(time.time() * 1000) % 1000000)
+    try:
+        win.set_title(tag)
+    except Exception:
+        return before[0]
+    time.sleep(0.32)
+    rest = _snapshot_windows(title)
+    try:
+        win.set_title(title)
+    except Exception:
+        pass
+    if len(rest) >= len(before):
+        return before[0]          # 改名没落到窗口上，宁可不收拾也不乱收
+    for h in rest:
+        try:
+            u.ShowWindow(h, 0)    # SW_HIDE
+            WM_CLOSE = 0x0010
+            u.PostMessageW(h, WM_CLOSE, 0, 0)
+        except Exception:
+            pass
+    left = [h for h in before if h not in rest]
+    return left[0] if left else before[0]
+
+
+import ctypes
+from ctypes import wintypes
+
+# 用独立的 DLL 句柄：ctypes.windll.user32 是进程级单例，在它上面设 argtypes 会污染
+# pywebview 自己的 SetWindowPos（它把 cx/cy 传 None），导致主窗移动/缩放静默失败。
+_U32 = ctypes.WinDLL('user32', use_last_error=True)
+_G32 = ctypes.WinDLL('gdi32', use_last_error=True)
+_U32.SetWindowPos.argtypes = [wintypes.HWND, wintypes.HWND, ctypes.c_int,
+                              ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+_U32.SetWindowPos.restype = ctypes.c_int
+_U32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+_G32.CreateRoundRectRgn.argtypes = [ctypes.c_int] * 6
+_G32.CreateRoundRectRgn.restype = ctypes.c_void_p
+
+
+def _capsule(hwnd):
+    """把窗口裁成左右全圆的胶囊（椭圆）形状。"""
+    import ctypes
+    from ctypes import wintypes
+    u = _U32
+    g = _G32
+    # 关键：区域句柄是 64 位，必须声明 restype/argtypes，否则会被截成 32 位而失效
+    g.CreateRoundRectRgn.restype = ctypes.c_void_p
+    g.CreateRoundRectRgn.argtypes = [ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                     ctypes.c_int, ctypes.c_int, ctypes.c_int]
+    u.SetWindowRgn.restype = ctypes.c_int
+    u.SetWindowRgn.argtypes = [wintypes.HWND, ctypes.c_void_p, ctypes.c_int]
+    r = wintypes.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(r))
+    w, h = r.right - r.left, r.bottom - r.top
+    if w <= 0 or h <= 0:
+        return
+    rgn = g.CreateRoundRectRgn(0, 0, w + 1, h + 1, h, h)   # 半径 = 高 -> 两端半圆
+    if rgn:
+        u.SetWindowRgn(hwnd, rgn, 1)
+
+
+def _place_lyrics(hwnd, bottom_ratio=0.70):
+    """按物理像素精确摆到屏幕水平居中、靠下的位置（不走 pywebview 的缩放换算）。"""
+    import ctypes
+    from ctypes import wintypes
+    u = _U32
+    r = wintypes.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(r))
+    w, h = r.right - r.left, r.bottom - r.top
+    sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    x = max(0, (sw - w) // 2)
+    y = max(0, min(sh - h - 40, int(sh * bottom_ratio)))
+    u.SetWindowPos(hwnd, 0, x, y, 0, 0, 0x0001 | 0x0004 | 0x0010)
+
+
+def _resize_lyrics(hwnd, w, h):
+    """胶囊横向固定，只让高度跟着字号变；保持顶部不动，绝不自己漂移。"""
+    if not hwnd or h <= 0:
+        return
+    import ctypes
+    from ctypes import wintypes
+    u = _U32
+    r = wintypes.RECT()
+    u.GetWindowRect(hwnd, ctypes.byref(r))
+    cw, ch = r.right - r.left, r.bottom - r.top
+    if cw <= 0:
+        return
+    if abs(ch - h) <= 1:
+        return
+    sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+    x = max(0, min(sw - cw, r.left))
+    y = r.top
+    if y + h > sh - 8:            # 只有真的快出屏才往上收
+        y = max(0, sh - h - 8)
+    u.SetWindowPos(hwnd, 0, x, y, cw, h, 0x0004 | 0x0010)
+
+
+def _decorate_lyrics(hwnd):
+    """桌面歌词：真透明窗口，只有文字（没有底色、没有胶囊）。"""
+    if not hwnd:
+        return
+    import ctypes
+    try:
+        _place_lyrics(hwnd)
+    except Exception:
+        pass
+    try:
+        dwm = ctypes.windll.dwmapi
+        dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(0)), 4)
+        dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(ctypes.c_uint(0xFFFFFFFE)), 4)
+    except Exception:
+        pass
+    _no_backdrop(hwnd)
+
+
+def _watch_lyrics_window(win):
+    """轮询服务端开关，按需显示/隐藏桌面歌词窗口；顺带同步玻璃浓度。"""
+    shown = False
+    placed = False
+    lyr_hwnd = 0
+    url = f'http://{HOST}:{PORT}/api/desktop-lyrics'
+    gurl = f'http://{HOST}:{PORT}/api/glass'
+    applied = GLASS_TINT
+    time.sleep(1.0)
+    try:
+        win.hide()          # 有些平台 hidden=True 不生效，这里再收一次
+    except Exception:
+        pass
+    ticks = 0
+    while True:
+        time.sleep(0.9)
+        ticks += 1
+        on = False
+        size_w, size_h = 0, 0
+        try:
+            with urllib.request.urlopen(url, timeout=2) as r:
+                d = json.loads(r.read().decode('utf-8'))
+            on = bool(d.get('on'))
+            size_w = int(d.get('w') or 0)
+            size_h = int(d.get('h') or 0)
+        except Exception:
+            on = False
+        # 每 ~2.7 秒同步一次玻璃浓度，并重新贴一次 Acrylic（DWM 有时会把它丢掉）
+        if ticks % 3 == 0:
+            try:
+                with urllib.request.urlopen(gurl, timeout=2) as r:
+                    a = int(json.loads(r.read().decode('utf-8')).get('alpha', -1))
+                if 0 < a < 256:
+                    tint = (a << 24) | 0x00FFFFFF
+                    import ctypes
+                    hwnd = ctypes.windll.user32.FindWindowW(None, APP_NAME)
+                    if hwnd:
+                        _acrylic(hwnd, tint)
+                        applied = tint
+            except Exception:
+                pass
+            if shown and lyr_hwnd:
+                try:
+                    if size_w and size_h:
+                        _resize_lyrics(lyr_hwnd, size_w, size_h)   # 只跟随字号变高度
+                except Exception:
+                    pass
+        try:
+            if on and not shown:
+                if not placed:
+                    import ctypes
+                    u = ctypes.windll.user32
+                    sw, sh = u.GetSystemMetrics(0), u.GetSystemMetrics(1)
+                    win.move(int((sw - LYR_W) / 2), int(sh * 0.70))
+                    placed = True
+                win.show()
+                shown = True
+                # 显示后收拾副本窗 + 摆正位置 + 上毛玻璃胶囊
+                lyr_hwnd = _sweep_ghost_lyrics(win)
+                _decorate_lyrics(lyr_hwnd)
+            elif not on and shown:
+                win.hide()
+                shown = False
+        except Exception:
+            time.sleep(0.5)
+
+
+def port_open(host, port, timeout=0.4):
+    with socket.socket() as s:
+        s.settimeout(timeout)
+        return s.connect_ex((host, port)) == 0
+
+
+def wait_port(host, port, seconds=40):
+    end = time.time() + seconds
+    while time.time() < end:
+        if port_open(host, port):
+            return True
+        time.sleep(0.15)
+    return False
+
+
+def _serve():
+    global _server
+    from werkzeug.serving import make_server
+    from app import app as flask_app
+    _server = make_server(HOST, PORT, flask_app, threaded=True)
+    _server.serve_forever()
+
+
+def start_backend():
+    """端口已在监听则复用（说明已有实例在跑），否则起一个。"""
+    global _owns_server
+    if port_open(HOST, PORT):
+        return True
+    threading.Thread(target=_serve, daemon=True, name='flask-backend').start()
+    if not wait_port(HOST, PORT):
+        return False
+    _owns_server = True
+    return True
+
+
+def fatal(msg):
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, msg, APP_NAME + ' 启动失败', 0x10)
+    except Exception:
+        pass
+
+
+def focus_existing_window():
+    """已有实例在跑时，把它的窗口提到前台，而不是再开一个。"""
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        hwnd = u.FindWindowW(None, APP_NAME)
+        if hwnd:
+            u.ShowWindow(hwnd, 9)          # SW_RESTORE
+            u.SetForegroundWindow(hwnd)
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _apply_shell_style():
+    """窗口创建后：挂图标 + 圆角 + Win11 深色/Acrylic 背景（透明模式下跳过 Acrylic）。"""
+    import ctypes
+    u = ctypes.windll.user32
+    hwnd = 0
+    for _ in range(60):
+        hwnd = u.FindWindowW(None, APP_NAME)
+        if hwnd:
+            break
+        time.sleep(0.1)
+    if not hwnd:
+        return
+
+    # 图标
+    if os.path.exists(ICON):
+        IMAGE_ICON, LR_LOADFROMFILE, WM_SETICON = 1, 0x0010, 0x0080
+        for size, kind in ((32, 1), (16, 0)):
+            h = u.LoadImageW(None, ICON, IMAGE_ICON, size, size, LR_LOADFROMFILE)
+            if h:
+                u.SendMessageW(hwnd, WM_SETICON, kind, h)
+
+    # 无边框窗口补上「最小化到任务栏」所需的样式位，否则任务栏没有还原入口
+    try:
+        GWL_STYLE, WS_MINIMIZEBOX = -16, 0x00020000
+        style = u.GetWindowLongW(hwnd, GWL_STYLE) & 0xFFFFFFFF
+        if not style & WS_MINIMIZEBOX:
+            u.SetWindowLongW(hwnd, GWL_STYLE, style | WS_MINIMIZEBOX)
+            u.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0027)   # FRAMECHANGED|NOSIZE|NOMOVE|NOZORDER
+    except Exception:
+        pass
+
+    # 圆角 + 浅色标题栏 + Acrylic（Win11 22H2+ 生效，旧系统自动忽略）
+    try:
+        dwm = ctypes.windll.dwmapi
+        CORNER_ROUND = 2
+        dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(CORNER_ROUND)), 4)
+        dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(0)), 4)   # 0 = 浅色标题栏
+        # 去掉窗口最外圈那条深色 1px 边线（这是「右侧黑边」的直接来源）
+        dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(ctypes.c_uint(0xFFFFFFFE)), 4)
+        # 系统级毛玻璃背景：让窗口后面的内容被真实模糊（Win11 22H2+）
+        dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(3)), 4)   # 3 = Acrylic
+
+        # 注意：不要再调用 DwmExtendFrameIntoClientArea，它会让 SWCA 的 Acrylic 失效
+        # （窗口只剩「全透明」，看不到模糊）
+        if os.environ.get('WLY_EXTEND_FRAME', '') == '1':
+            class MARGINS(ctypes.Structure):
+                _fields_ = [('cxLeftWidth', ctypes.c_int), ('cxRightWidth', ctypes.c_int),
+                            ('cyTopHeight', ctypes.c_int), ('cyBottomHeight', ctypes.c_int)]
+            m = MARGINS(-1, -1, -1, -1)
+            dwm.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(m))
+    except Exception:
+        pass
+
+    _acrylic(hwnd, GLASS_TINT)
+
+
+def _acrylic(hwnd, tint=0x8CFFFFFF):
+    """系统级 Acrylic 模糊：只有这个 API 才能真正模糊窗口背后的桌面。"""
+    import ctypes
+    try:
+        class ACCENTPOLICY(ctypes.Structure):
+            _fields_ = [('AccentState', ctypes.c_int), ('AccentFlags', ctypes.c_int),
+                        ('GradientColor', ctypes.c_uint), ('AnimationId', ctypes.c_int)]
+
+        class WINCOMPATTRDATA(ctypes.Structure):
+            _fields_ = [('Attribute', ctypes.c_int), ('Data', ctypes.c_void_p),
+                        ('SizeOfData', ctypes.c_size_t)]
+
+        accent = ACCENTPOLICY()
+        accent.AccentState = 4          # ACCENT_ENABLE_ACRYLICBLURBEHIND
+        accent.AccentFlags = 2
+        accent.GradientColor = tint     # AABBGGRR
+        data = WINCOMPATTRDATA(19, ctypes.cast(ctypes.byref(accent), ctypes.c_void_p),
+                               ctypes.sizeof(accent))
+        ctypes.windll.user32.SetWindowCompositionAttribute(hwnd, ctypes.byref(data))
+    except Exception:
+        pass
+
+
+def _no_backdrop(hwnd):
+    """把窗口的系统背板关掉（DWM_SYSTEMBACKDROP_TYPE = None）+ 取消 Acrylic，
+    这样窗口背景是完全透明的，桌面歌词只剩文字。"""
+    import ctypes
+    try:
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)
+    except Exception:
+        pass
+    try:
+        class ACCENTPOLICY(ctypes.Structure):
+            _fields_ = [('AccentState', ctypes.c_int), ('AccentFlags', ctypes.c_int),
+                        ('GradientColor', ctypes.c_uint), ('AnimationId', ctypes.c_int)]
+
+        class WINCOMPATTRDATA(ctypes.Structure):
+            _fields_ = [('Attribute', ctypes.c_int), ('Data', ctypes.c_void_p),
+                        ('SizeOfData', ctypes.c_size_t)]
+
+        accent = ACCENTPOLICY(0, 0, 0, 0)   # ACCENT_DISABLED
+        data = WINCOMPATTRDATA(19, ctypes.cast(ctypes.byref(accent), ctypes.c_void_p),
+                               ctypes.sizeof(accent))
+        ctypes.windll.user32.SetWindowCompositionAttribute(hwnd, ctypes.byref(data))
+    except Exception:
+        pass
+
+
+def _bare_transparent(title):
+    """桌面歌词窗口：彻底透明，只有字（QQ 音乐那种效果）。"""
+    import ctypes
+    u = ctypes.windll.user32
+    hwnd = 0
+    for _ in range(40):
+        hwnd = u.FindWindowW(None, title)
+        if hwnd:
+            break
+        time.sleep(0.1)
+    if not hwnd:
+        return
+    _no_backdrop(hwnd)
+
+
+def _glass_extra(title, tint=0x8CFFFFFF):
+    """给附带窗口（桌面歌词）补齐玻璃背景，否则会是黑底。"""
+    import ctypes
+    u = ctypes.windll.user32
+    hwnd = 0
+    for _ in range(40):
+        hwnd = u.FindWindowW(None, title)
+        if hwnd:
+            break
+        time.sleep(0.1)
+    if not hwnd:
+        return
+    try:
+        dwm = ctypes.windll.dwmapi
+        dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(2)), 4)
+        dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(ctypes.c_uint(0xFFFFFFFE)), 4)
+
+        class MARGINS(ctypes.Structure):
+            _fields_ = [('cxLeftWidth', ctypes.c_int), ('cxRightWidth', ctypes.c_int),
+                        ('cyTopHeight', ctypes.c_int), ('cyBottomHeight', ctypes.c_int)]
+        dwm.DwmExtendFrameIntoClientArea(hwnd, ctypes.byref(MARGINS(-1, -1, -1, -1)))
+    except Exception:
+        pass
+    _acrylic(hwnd, tint)
+
+
+def main():
+    global _main_win, _lyrics_win
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('MIUI.Musicdl.Desktop')
+    except Exception:
+        pass
+
+    # 单实例：已有窗口 -> 聚焦后直接退出（不再起第二个后端）
+    if port_open(HOST, PORT) and focus_existing_window():
+        return 0
+
+    if not start_backend():
+        fatal('本地服务未能在 %s 上启动。\n请检查端口是否被占用，或查看 server.log。' % URL)
+        return 1
+
+    import webview
+    bridge = Bridge()
+    _main_win = webview.create_window(
+        APP_NAME,
+        URL,
+        width=1180,
+        height=880,
+        background_color='#000000' if TRANSPARENT else '#120c18',
+        transparent=TRANSPARENT,
+        shadow=not TRANSPARENT,
+        frameless=True,          # 自绘标题栏：客户端铺满整窗，右侧不再露残影
+        easy_drag=False,
+        js_api=bridge,
+        text_select=False,
+        confirm_close=False,
+    )
+    _lyrics_win = webview.create_window(
+        LYR_TITLE,
+        BASE + '/lyrics',
+        width=LYR_W,
+        height=LYR_H,
+        frameless=True,
+        easy_drag=True,
+        on_top=True,
+        transparent=TRANSPARENT,
+        background_color='#000000',
+        shadow=False,
+        resizable=False,
+        min_size=(120, 40),   # 默认最小 200x100 会把歌词窗高度钳在 100，导致反复重设 y 而一直下移
+        x=0,
+        y=-1200,          # 先放到屏幕外，拿到透明表面后再由看门狗收起
+        hidden=True,      # 必须一开始就隐藏，否则 pywebview 会额外再建一个可见副本
+    )
+    threading.Thread(target=_watch_lyrics_window, args=(_lyrics_win,), daemon=True,
+                     name='lyrics-window').start()
+    try:
+        webview.start(
+            func=_apply_shell_style,
+            icon=ICON if os.path.exists(ICON) else None,
+            gui='edgechromium',
+            private_mode=False,
+            storage_path=STORAGE,
+            debug=False,
+        )
+    finally:
+        try:
+            if _owns_server and _server is not None:
+                _server.shutdown()
+        except Exception:
+            pass
+        os._exit(0)
+
+
+if __name__ == '__main__':
+    try:
+        code = main()
+        os._exit(code or 0)
+    except Exception:
+        fatal('启动异常：\n\n' + traceback.format_exc()[-1200:])
+        os._exit(1)
