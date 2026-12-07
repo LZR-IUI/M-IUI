@@ -27,103 +27,131 @@
 <div class="theme-pop" id="themePop" hidden>
   <div class="tp-title">设置</div>
 
-  <div class="tp-sec flat">
-    <div class="tp-sec-title">主题配色</div>
-    <div class="tp-swatches" id="tpSwatches"></div>
-    <div class="tp-custom">
-      <label>主色<input type="color" id="tpA" value="#F2709C"></label>
-      <label>辅色<input type="color" id="tpB" value="#FFB067"></label>
-    </div>
-  </div>
+  <div class="tp-cols">
+    <div class="tp-col">
 
-  <div class="tp-glass">
-    <label for="tpGlass">玻璃浓度<span id="tpGlassVal">30%</span></label>
-    <input type="range" id="tpGlass" min="0" max="100" step="2" value="30">
-  </div>
+      <div class="tp-sec flat">
+        <div class="tp-sec-title">主题配色</div>
+        <div class="tp-swatches" id="tpSwatches"></div>
+        <div class="tp-custom">
+          <label>主色<input type="color" id="tpA" value="#F2709C"></label>
+          <label>辅色<input type="color" id="tpB" value="#FFB067"></label>
+        </div>
+      </div>
 
-  <div class="tp-sec">
-    <div class="tp-sec-title">副标题</div>
-    <input class="tp-input" id="tpSubtitle" type="text" maxlength="40" spellcheck="false"
-           placeholder="M-IUI · powered by musicdl">
-    <div class="tp-hint">显示在左上角标题下面，留空则用默认文字</div>
-  </div>
+      <div class="tp-sec">
+        <div class="tp-sec-title">副标题</div>
+        <input class="tp-input" id="tpSubtitle" type="text" maxlength="40" spellcheck="false"
+               placeholder="M-IUI · powered by musicdl">
+        <div class="tp-hint">显示在左上角标题下面，留空用默认文字</div>
+      </div>
 
-  <div class="tp-sec">
-    <div class="tp-sec-title">文字</div>
-    <div class="tp-glass">
-      <label for="tpWeight">字体粗细<span id="tpWeightVal">标准</span></label>
-      <input type="range" id="tpWeight" min="0" max="100" step="5" value="35">
-    </div>
-  </div>
+      <div class="tp-sec">
+        <div class="tp-sec-title">播放</div>
+        <div class="tp-bg-row tp-dl-row">
+          <label class="tp-check"><input type="checkbox" id="autoFav" checked><i></i><span>启动后随机播放收藏</span></label>
+        </div>
+        <div class="tp-hint">从收藏里随机挑一首开始放；关掉就是安静启动。</div>
+      </div>
 
-  <div class="tp-sec">
-    <div class="tp-sec-title">播放</div>
-    <div class="tp-bg-row">
-      <label class="tp-check"><input type="checkbox" id="autoFav" checked><i></i><span>启动后随机播放收藏</span></label>
-    </div>
-    <div class="tp-hint">每次打开应用，从收藏里随机挑一首开始放；关掉就是安静启动。</div>
-  </div>
+      <div class="tp-sec">
+        <div class="tp-sec-title">数据同步</div>
+        <div class="tp-sync-row">
+          <span class="tp-sync-state" id="syncState" data-on="0">未开启</span>
+          <button class="tp-mini" id="syncNow" type="button">立即同步</button>
+          <button class="tp-mini" id="syncCfg" type="button">设置</button>
+        </div>
+        <div class="tp-hint" id="syncNote">收藏、歌单和外观设置存到你自己的 GitHub 私有仓库，换设备填同一个仓库就自动恢复。</div>
+      </div>
 
-  <div class="tp-sec">
-    <div class="tp-sec-title">桌面歌词</div>
-    <div class="tp-glass">
-      <label for="dlSize">字号<span id="dlSizeVal">34px</span></label>
-      <input type="range" id="dlSize" min="18" max="72" step="1" value="34">
-    </div>
-    <div class="tp-dl-colors" id="dlColors"></div>
-    <div class="tp-bg-row tp-dl-row">
-      <label class="tp-check"><input type="checkbox" id="dlLock"><i></i><span>锁定位置</span></label>
-      <label class="tp-check"><input type="checkbox" id="dlOn"><i></i><span>显示歌词</span></label>
-    </div>
-    <div class="tp-hint">锁定后歌词窗不能被拖动，免得误碰移了位；字号与颜色即时生效。</div>
-  </div>
+      <div class="tp-sec">
+        <div class="tp-sec-title">版本</div>
+        <div class="tp-sync-row">
+          <span class="tp-sync-state" id="verNow" data-on="0">v—</span>
+          <button class="tp-mini" id="updBtn" type="button">检查更新</button>
+        </div>
+        <div class="tp-hint" id="updNote">有新版本会在这里提示，点一下就能下载并自动重启。</div>
+      </div>
 
-  <div class="tp-sec">
-    <div class="tp-sec-title">背景</div>
-    <div class="tp-bg-row">
-      <button class="tp-mini" id="bgPick" type="button">上传图片</button>
-      <button class="tp-mini" id="bgClear" type="button">清除</button>
-      <label class="tp-check"><input type="checkbox" id="bgBlur" checked><i></i><span>毛玻璃</span></label>
     </div>
-    <div class="tp-glass">
-      <label for="tpBlur">模糊<span id="tpBlurVal">18px</span></label>
-      <input type="range" id="tpBlur" min="0" max="40" step="1" value="18">
-    </div>
-    <div class="tp-glass">
-      <label for="tpBgAlpha">底色浓度<span id="tpBgAlphaVal">100%</span></label>
-      <input type="range" id="tpBgAlpha" min="10" max="100" step="2" value="100">
-    </div>
-    <input type="file" id="bgFile" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
-  </div>
+    <div class="tp-col">
 
-  <div class="tp-sec">
-    <div class="tp-sec-title">音源</div>
-    <div class="tp-src-line">
-      <span class="tp-src-ver" id="srcVer">musicdl —</span>
-      <button class="tp-mini" id="srcProbe" title="用固定关键词把四个音源各跑一遍">体检</button>
-      <button class="tp-mini" id="srcUpdate" title="从 PyPI 拉取最新 musicdl">检查更新</button>
-    </div>
-    <div class="tp-src-list" id="srcHealth"></div>
-    <div class="tp-hint" id="srcNote">音源解析规则随上游 musicdl 更新，平台改版后这里有新版就点更新，重启生效。</div>
-  </div>
+      <div class="tp-sec flat">
+        <div class="tp-sec-title">外观材质</div>
+        <div class="tp-seg" id="glassMode">
+          <button type="button" data-glass="clear">玻璃</button>
+          <button type="button" data-glass="frost" class="on">毛玻璃</button>
+        </div>
+        <div class="tp-seg" id="btnStyle">
+          <button type="button" data-btn="glass">按键玻璃</button>
+          <button type="button" data-btn="solid">按键纯色</button>
+        </div>
+        <div class="tp-color-row" id="btnColorRow" hidden>
+          <span>按键颜色</span>
+          <input type="color" id="btnColor" value="#ffffff">
+        </div>
+        <div class="tp-glass">
+          <label for="tpGlass">玻璃浓度<span id="tpGlassVal">30%</span></label>
+          <input type="range" id="tpGlass" min="0" max="100" step="2" value="30">
+        </div>
+        <div class="tp-hint" id="glassNote">玻璃：控制栏与按键变成透明玻璃，后面的画面直接透出来，只有边缘一圈高光。毛玻璃：磨砂虚化，柔成一片。</div>
+      </div>
 
-  <div class="tp-sec">
-    <div class="tp-sec-title">数据同步</div>
-    <div class="tp-sync-row">
-      <span class="tp-sync-state" id="syncState" data-on="0">未开启</span>
-      <button class="tp-mini" id="syncNow" type="button">立即同步</button>
-      <button class="tp-mini" id="syncCfg" type="button">设置</button>
-    </div>
-    <div class="tp-hint" id="syncNote">收藏、歌单和外观设置存到你自己的 GitHub 私有仓库，换设备填同一个仓库就自动恢复。</div>
-  </div>
+      <div class="tp-sec">
+        <div class="tp-sec-title">桌面歌词</div>
+        <div class="tp-glass">
+          <label for="dlSize">字号<span id="dlSizeVal">34px</span></label>
+          <input type="range" id="dlSize" min="18" max="72" step="1" value="34">
+        </div>
+        <div class="tp-dl-colors" id="dlColors"></div>
+        <div class="tp-bg-row tp-dl-row">
+          <label class="tp-check"><input type="checkbox" id="dlLock"><i></i><span>锁定位置</span></label>
+          <label class="tp-check"><input type="checkbox" id="dlOn"><i></i><span>显示歌词</span></label>
+        </div>
+        <div class="tp-hint">锁定后歌词窗不能被拖动；字号与颜色即时生效。</div>
+      </div>
 
-  <div class="tp-sec">
-    <div class="tp-sec-title">版本</div>
-    <div class="tp-sync-row">
-      <span class="tp-sync-state" id="verNow" data-on="0">v—</span>
-      <button class="tp-mini" id="updBtn" type="button">检查更新</button>
     </div>
-    <div class="tp-hint" id="updNote">有新版本会在这里提示，点一下就能下载并自动重启。</div>
+    <div class="tp-col">
+
+      <div class="tp-sec flat">
+        <div class="tp-sec-title">文字</div>
+        <div class="tp-glass">
+          <label for="tpWeight">字体粗细<span id="tpWeightVal">标准</span></label>
+          <input type="range" id="tpWeight" min="0" max="100" step="5" value="35">
+        </div>
+      </div>
+
+      <div class="tp-sec">
+        <div class="tp-sec-title">背景</div>
+        <div class="tp-bg-row">
+          <button class="tp-mini" id="bgPick" type="button">上传图片</button>
+          <button class="tp-mini" id="bgClear" type="button">清除</button>
+          <label class="tp-check"><input type="checkbox" id="bgBlur" checked><i></i><span>毛玻璃</span></label>
+        </div>
+        <div class="tp-glass">
+          <label for="tpBlur">模糊<span id="tpBlurVal">18px</span></label>
+          <input type="range" id="tpBlur" min="0" max="40" step="1" value="18">
+        </div>
+        <div class="tp-glass">
+          <label for="tpBgAlpha">底色浓度<span id="tpBgAlphaVal">100%</span></label>
+          <input type="range" id="tpBgAlpha" min="10" max="100" step="2" value="100">
+        </div>
+        <input type="file" id="bgFile" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden>
+      </div>
+
+      <div class="tp-sec">
+        <div class="tp-sec-title">音源</div>
+        <div class="tp-src-line">
+          <span class="tp-src-ver" id="srcVer">musicdl —</span>
+          <button class="tp-mini" id="srcProbe" title="用固定关键词把四个音源各跑一遍">体检</button>
+          <button class="tp-mini" id="srcUpdate" title="从 PyPI 拉取最新 musicdl">更新</button>
+        </div>
+        <div class="tp-src-list" id="srcHealth"></div>
+        <div class="tp-hint" id="srcNote">解析规则随上游 musicdl 更新，平台改版后这里有新版就点更新，重启生效。</div>
+      </div>
+
+    </div>
   </div>
 
   <button class="tp-reset" id="tpReset">恢复默认</button>

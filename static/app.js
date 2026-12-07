@@ -1767,11 +1767,84 @@ $('#srcUpdate').onclick = async () => {
 
 loadSrcVersion();
 
+/* 材质：玻璃 / 毛玻璃；按键：玻璃 / 纯色 */
+const GLASS_MODE_KEY = 'miui_glass_mode';
+const BTN_STYLE_KEY = 'miui_btn_style';
+const BTN_COLOR_KEY = 'miui_btn_color';
+
+function applyGlassMode(mode, persist) {
+  const m = mode === 'clear' ? 'clear' : 'frost';
+  document.body.classList.toggle('glass-clear', m === 'clear');
+  document.querySelectorAll('#glassMode button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.glass === m);
+  });
+  const note = $('#glassNote');
+  if (note) {
+    note.textContent = m === 'clear'
+      ? '玻璃：透出壁纸原样，只留一层清透薄片和边缘高光。'
+      : '毛玻璃：磨砂虚化，背景柔成一片，字更清楚。';
+  }
+  if (persist) { try { localStorage.setItem(GLASS_MODE_KEY, m); } catch (e) { /* ignore */ } }
+}
+
+function applyBtnStyle(style, persist) {
+  const s = style === 'solid' ? 'solid' : 'glass';
+  document.body.classList.toggle('btn-solid', s === 'solid');
+  document.querySelectorAll('#btnStyle button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.btn === s);
+  });
+  const row = $('#btnColorRow');
+  if (row) row.hidden = s !== 'solid';
+  if (persist) { try { localStorage.setItem(BTN_STYLE_KEY, s); } catch (e) { /* ignore */ } }
+}
+
+function applyBtnColor(color, persist) {
+  const c = /^#[0-9a-f]{6}$/i.test(String(color || '')) ? color : '#ffffff';
+  document.documentElement.style.setProperty('--btn-solid', c);
+  const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
+  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  document.documentElement.style.setProperty('--btn-on', lum > 150 ? '#3a3044' : '#ffffff');
+  const inp = $('#btnColor');
+  if (inp && inp.value.toLowerCase() !== c.toLowerCase()) inp.value = c;
+  if (persist) { try { localStorage.setItem(BTN_COLOR_KEY, c); } catch (e) { /* ignore */ } }
+}
+
+function loadLookExtras() {
+  let mode = 'frost';
+  let style = 'glass';
+  let color = '#ffffff';
+  try {
+    const m = localStorage.getItem(GLASS_MODE_KEY);
+    if (m === 'clear' || m === 'frost') mode = m;
+    const s2 = localStorage.getItem(BTN_STYLE_KEY);
+    if (s2 === 'solid' || s2 === 'glass') style = s2;
+    const c = localStorage.getItem(BTN_COLOR_KEY);
+    if (c) color = c;
+  } catch (e) { /* ignore */ }
+  applyGlassMode(mode, false);
+  applyBtnStyle(style, false);
+  applyBtnColor(color, false);
+}
+
+$('#themePop').addEventListener('click', (e) => {
+  const g = e.target.closest('#glassMode button');
+  if (g) { applyGlassMode(g.dataset.glass, true); return; }
+  const b = e.target.closest('#btnStyle button');
+  if (b) { applyBtnStyle(b.dataset.btn, true); return; }
+});
+document.addEventListener('input', (e) => {
+  if (e.target && e.target.id === 'btnColor') applyBtnColor(e.target.value, true);
+});
+loadLookExtras();
+
 $('#tpReset').onclick = () => {
   applyTheme(DEFAULT_THEME.a, DEFAULT_THEME.b);
   applySub('');
   try { localStorage.removeItem('miui_sub'); } catch (e) { /* ignore */ }
   const inp = $('#tpSubtitle'); if (inp) inp.value = '';
+  applyGlassMode('frost', true);
+  applyBtnStyle('glass', true);
+  applyBtnColor('#ffffff', true);
 };
 
 /* 字体粗细：用文字描边统一加粗，滑块 0~100 映射 0~0.8px */

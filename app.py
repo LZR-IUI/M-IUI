@@ -1560,7 +1560,7 @@ def api_sync_token():
 #   /api/update/download   把 Release 里的 exe 下到临时目录
 #   /api/update/apply      写批处理：等本进程退出 → 覆盖 exe → 重新拉起
 # ---------------------------------------------------------------------------
-APP_VERSION = '1.1.1'
+APP_VERSION = '1.2.0'
 GITHUB_REPO = 'LZR-IUI/M-IUI'
 UPDATE_TTL = 600
 UPDATE_CACHE = {'at': 0.0, 'data': None}
