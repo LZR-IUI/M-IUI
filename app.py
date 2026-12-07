@@ -1588,7 +1588,7 @@ def api_sync_token():
 #   /api/update/download   把 Release 里的 exe 下到临时目录
 #   /api/update/apply      写批处理：等本进程退出 → 覆盖 exe → 重新拉起
 # ---------------------------------------------------------------------------
-APP_VERSION = '1.2.2'
+APP_VERSION = '1.2.3'
 GITHUB_REPO = 'LZR-IUI/M-IUI'
 UPDATE_TTL = 600
 UPDATE_CACHE = {'at': 0.0, 'data': None}
@@ -1972,4 +1972,5 @@ if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     print(f'\n  🎵  Music player running at  http://127.0.0.1:{port}\n')
     app.run(host='127.0.0.1', port=port, threaded=True, debug=False)
+
 

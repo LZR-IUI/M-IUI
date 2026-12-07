@@ -433,16 +433,58 @@ def fatal(msg):
         pass
 
 
+def _win_rect(hwnd):
+    """返回窗口的 (left, top, width, height)。"""
+    import ctypes
+
+    class RECT(ctypes.Structure):
+        _fields_ = [('left', ctypes.c_long), ('top', ctypes.c_long),
+                    ('right', ctypes.c_long), ('bottom', ctypes.c_long)]
+    r = RECT()
+    ctypes.windll.user32.GetWindowRect(hwnd, ctypes.byref(r))
+    return r.left, r.top, r.right - r.left, r.bottom - r.top
+
+
+def _clamp_window(hwnd, w=1180, h=880):
+    """窗口跑到屏幕外（或缩成一团）时把它拉回工作区并恢复尺寸。
+
+    换过显示器、分辨率、或者上一轮异常退出，窗口坐标都可能留在屏幕外，
+    表现就是"双击没反应"——进程在跑，但窗口看不见。
+    """
+    import ctypes
+
+    class RECT(ctypes.Structure):
+        _fields_ = [('left', ctypes.c_long), ('top', ctypes.c_long),
+                    ('right', ctypes.c_long), ('bottom', ctypes.c_long)]
+    u = ctypes.windll.user32
+    wa = RECT()
+    u.SystemParametersInfoW(0x0030, 0, ctypes.byref(wa), 0)   # SPI_GETWORKAREA
+    x, y, cw, ch = _win_rect(hwnd)
+    tiny = cw < 600 or ch < 450
+    off = (x < wa.left - 200 or y < wa.top - 200
+           or x + max(cw, 0) > wa.right + 200 or y + max(ch, 0) > wa.bottom + 200)
+    if not (tiny or off):
+        return False
+    nw = w if tiny else cw
+    nh = h if tiny else ch
+    nx = wa.left + max(0, ((wa.right - wa.left) - nw) // 2)
+    ny = wa.top + max(0, ((wa.bottom - wa.top) - nh) // 3)
+    u.SetWindowPos(hwnd, 0, nx, ny, nw, nh, 0x0004 | 0x0010)   # NOZORDER|NOACTIVATE
+    return True
+
+
 def focus_existing_window():
     """已有实例在跑时，把它的窗口提到前台，而不是再开一个。"""
     try:
         import ctypes
         u = ctypes.windll.user32
         hwnd = u.FindWindowW(None, APP_NAME)
-        if hwnd:
-            u.ShowWindow(hwnd, 9)          # SW_RESTORE
-            u.SetForegroundWindow(hwnd)
-            return True
+        if not hwnd:
+            return False
+        _clamp_window(hwnd)
+        u.ShowWindow(hwnd, 9)          # SW_RESTORE
+        u.SetForegroundWindow(hwnd)
+        return True
     except Exception:
         pass
     return False
@@ -476,6 +518,12 @@ def _apply_shell_style():
         if not style & WS_MINIMIZEBOX:
             u.SetWindowLongW(hwnd, GWL_STYLE, style | WS_MINIMIZEBOX)
             u.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x0027)   # FRAMECHANGED|NOSIZE|NOMOVE|NOZORDER
+    except Exception:
+        pass
+
+    # 万一窗口落在屏幕外 / 尺寸异常（换显示器、异常退出后常见），拉回工作区
+    try:
+        _clamp_window(hwnd)
     except Exception:
         pass
 
