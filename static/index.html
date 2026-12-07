@@ -82,11 +82,7 @@
           <button type="button" data-glass="clear">玻璃</button>
           <button type="button" data-glass="frost" class="on">毛玻璃</button>
         </div>
-        <div class="tp-seg" id="btnStyle">
-          <button type="button" data-btn="glass">按键玻璃</button>
-          <button type="button" data-btn="solid">按键纯色</button>
-        </div>
-        <div class="tp-color-row" id="btnColorRow" hidden>
+        <div class="tp-color-row" id="btnColorRow">
           <span>按键颜色</span>
           <input type="color" id="btnColor" value="#ffffff">
         </div>
@@ -354,6 +350,11 @@
   </div>
 
   <div class="np-right">
+    <button class="np-fav-btn" id="npFavBtn" type="button" title="收藏" aria-label="收藏当前歌曲">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+        <path d="M12 20.4S4.4 15.7 4.4 10.4A4.3 4.3 0 0 1 12 7.6a4.3 4.3 0 0 1 7.6 2.8c0 5.3-7.6 10-7.6 10z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/>
+      </svg>
+    </button>
     <button class="np-q-btn" id="queueBtn" type="button" title="播放列表" aria-label="播放列表">
       <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
         <path d="M4.2 6.4h8.4M4.2 11h8.4M4.2 15.6h4.8" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/>

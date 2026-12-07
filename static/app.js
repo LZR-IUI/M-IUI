@@ -315,6 +315,7 @@ function play(token, src) {
 
   loadLyrics(token);
   queueTick();          // 播放列表跟着换行，并预取后面三首
+  syncNpFav();
 }
 
 function step(dir) {
@@ -878,6 +879,26 @@ function paintFavButton(btn, t) {
   btn.title = on ? '取消收藏' : '收藏';
 }
 
+/* 控制栏（播放条右侧）上的收藏键：跟着当前曲目和收藏列表的状态走 */
+function syncNpFav() {
+  const b = $('#npFavBtn');
+  if (!b) return;
+  const t = currentToken ? tracks.get(currentToken) : null;
+  const on = !!t && isFav(t);
+  b.classList.toggle('on', on);
+  b.disabled = !t;
+  b.title = !t ? '收藏当前歌曲' : (on ? '取消收藏' : '收藏');
+  b.setAttribute('aria-label', b.title);
+}
+const npFavBtn = $('#npFavBtn');
+if (npFavBtn) {
+  npFavBtn.onclick = () => {
+    const t = currentToken ? tracks.get(currentToken) : null;
+    if (!t) { toast('先播放一首歌再收藏'); return; }
+    toggleFavorite(t);
+  };
+}
+
 async function loadFavorites() {
   try {
     const data = await fetch('/api/favorites').then(r => r.json());
@@ -899,6 +920,7 @@ async function loadFavorites() {
   document.querySelectorAll('.row').forEach(row => {
     paintFavButton(row.querySelector('.a-fav'), tracks.get(row.dataset.token));
   });
+  syncNpFav();
 }
 
 /* ---------- 收藏文件夹 ---------- */
@@ -1789,13 +1811,11 @@ function applyGlassMode(mode, persist) {
 }
 
 function applyBtnStyle(style, persist) {
-  const s = style === 'solid' ? 'solid' : 'glass';
-  document.body.classList.toggle('btn-solid', s === 'solid');
-  document.querySelectorAll('#btnStyle button').forEach((b) => {
-    b.classList.toggle('on', b.dataset.btn === s);
-  });
+  // 按键统一走纯色，不再提供玻璃按键
+  const s = 'solid';
+  document.body.classList.add('btn-solid');
   const row = $('#btnColorRow');
-  if (row) row.hidden = s !== 'solid';
+  if (row) row.hidden = false;
   if (persist) { try { localStorage.setItem(BTN_STYLE_KEY, s); } catch (e) { /* ignore */ } }
 }
 
@@ -1812,26 +1832,21 @@ function applyBtnColor(color, persist) {
 
 function loadLookExtras() {
   let mode = 'frost';
-  let style = 'glass';
   let color = '#ffffff';
   try {
     const m = localStorage.getItem(GLASS_MODE_KEY);
     if (m === 'clear' || m === 'frost') mode = m;
-    const s2 = localStorage.getItem(BTN_STYLE_KEY);
-    if (s2 === 'solid' || s2 === 'glass') style = s2;
     const c = localStorage.getItem(BTN_COLOR_KEY);
     if (c) color = c;
   } catch (e) { /* ignore */ }
   applyGlassMode(mode, false);
-  applyBtnStyle(style, false);
+  applyBtnStyle('solid', false);
   applyBtnColor(color, false);
 }
 
 $('#themePop').addEventListener('click', (e) => {
   const g = e.target.closest('#glassMode button');
   if (g) { applyGlassMode(g.dataset.glass, true); return; }
-  const b = e.target.closest('#btnStyle button');
-  if (b) { applyBtnStyle(b.dataset.btn, true); return; }
 });
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'btnColor') applyBtnColor(e.target.value, true);
@@ -1844,7 +1859,7 @@ $('#tpReset').onclick = () => {
   try { localStorage.removeItem('miui_sub'); } catch (e) { /* ignore */ }
   const inp = $('#tpSubtitle'); if (inp) inp.value = '';
   applyGlassMode('frost', true);
-  applyBtnStyle('glass', true);
+  applyBtnStyle('solid', true);
   applyBtnColor('#ffffff', true);
 };
 
@@ -1925,6 +1940,8 @@ function applyGlass(v, persist) {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ alpha: Math.max(6, Math.round(v * 2.55)) }),
   }).catch(() => {});
+  // 白纱厚度变了，"眼睛看到的底"也跟着变，重算一次深浅字
+  try { bgToneUrl = null; detectBgTone(bgState.url || ''); } catch (e) { /* bgState 尚未初始化 */ }
 }
 // 事件委托，避免控件因时序问题没绑上
 document.addEventListener('input', (e) => {
@@ -1940,6 +1957,47 @@ const bgState = { url: '', blur: 18, alpha: 100, blurOn: true };
 function saveBg() {
   try { localStorage.setItem(BG_KEY, JSON.stringify(bgState)); } catch (e) { /* ignore */ }
 }
+/* 按壁纸亮度决定字用深色还是浅色：中间那片（歌词所在）权重更高 */
+let bgToneUrl = null;
+function detectBgTone(url) {
+  if (url === bgToneUrl) return;
+  bgToneUrl = url;
+  if (!url) { document.body.classList.remove('bg-dark'); return; }
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    try {
+      const S = 32;
+      const cv = document.createElement('canvas');
+      cv.width = S; cv.height = S;
+      const g = cv.getContext('2d');
+      g.drawImage(img, 0, 0, S, S);
+      const d = g.getImageData(0, 0, S, S).data;
+      const lumAt = (x, y) => {
+        const i = (y * S + x) * 4;
+        return (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
+      };
+      let all = 0, mid = 0, mn = 0;
+      for (let y = 0; y < S; y++) {
+        for (let x = 0; x < S; x++) {
+          const l = lumAt(x, y);
+          all += l;
+          if (y >= S * 0.28 && y <= S * 0.72 && x >= S * 0.2 && x <= S * 0.8) { mid += l; mn++; }
+        }
+      }
+      const avgAll = all / (S * S);
+      const avgMid = mn ? mid / mn : avgAll;
+      // 整窗还有一层白纱（玻璃浓度），把它算进去才是"眼睛看到的底"
+      const veil = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--glass')) || 0;
+      const seen = veil + (1 - veil) * (avgAll * 0.4 + avgMid * 0.6);
+      document.body.classList.toggle('bg-dark', seen < 0.52);
+      document.body.dataset.bgLum = seen.toFixed(3);
+    } catch (e) { /* 取不到像素就保持默认深字 */ }
+  };
+  img.onerror = () => {};
+  img.src = url;
+}
+
 function applyBg() {
   const el = $('#bgLayer');
   if (!el) return;
@@ -1955,6 +2013,7 @@ function applyBg() {
   const l1 = $('#tpBlurVal'); if (l1) l1.textContent = bgState.blur + 'px';
   const r2 = $('#tpBgAlpha'); if (r2) r2.value = String(bgState.alpha);
   const l2 = $('#tpBgAlphaVal'); if (l2) l2.textContent = bgState.alpha + '%';
+  detectBgTone(has ? bgState.url : '');
 }
 async function initBg() {
   try {

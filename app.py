@@ -1285,6 +1285,24 @@ def _parse_playlist_url(text):
     return (None, None)
 
 
+def _netease_song_map(ids, headers):
+    """按歌曲 id 批量取详情。
+    歌单详情接口未登录只回前 10 首，所以歌单一大就得靠这个接口补齐。"""
+    songs = {}
+    for i in range(0, len(ids), 100):
+        chunk = [str(x) for x in ids[i:i + 100]]
+        try:
+            r = requests.get('https://music.163.com/api/song/detail',
+                             params={'ids': '[' + ','.join(chunk) + ']'},
+                             headers=headers, timeout=15)
+            for s in (r.json().get('songs') or []):
+                if isinstance(s, dict) and s.get('id'):
+                    songs[str(s['id'])] = s
+        except Exception:
+            continue
+    return songs
+
+
 def _import_netease(pid):
     headers = {'User-Agent': UA, 'Referer': 'https://music.163.com/'}
     r = requests.get('https://music.163.com/api/v6/playlist/detail',
@@ -1293,14 +1311,24 @@ def _import_netease(pid):
     pl = data.get('playlist') or {}
     if not pl:
         raise RuntimeError('没取到歌单，可能链接无效或歌单为私密')
+    raw = pl.get('tracks') or []
+    tids = [t.get('id') for t in (pl.get('trackIds') or [])
+            if isinstance(t, dict) and t.get('id')]
+    # trackIds 是全量清单；tracks 字段未登录时只给前 10 首，短了就用 id 批量回查
+    if tids and len(raw) < len(tids):
+        detail = _netease_song_map(tids, headers)
+        raw = [detail.get(str(tid)) for tid in tids]
+        raw = [x for x in raw if isinstance(x, dict)]
     tracks = []
-    for t in (pl.get('tracks') or []):
+    for t in raw:
+        if not isinstance(t, dict):
+            continue
         ar = t.get('ar') or t.get('artists') or []
         singers = '、'.join(a.get('name', '') for a in ar if isinstance(a, dict))
         al = t.get('al') or t.get('album') or {}
         tracks.append({'song_name': t.get('name') or '', 'singers': singers,
                        'album': al.get('name', '') if isinstance(al, dict) else '',
-                       'duration': t.get('dt') or 0})
+                       'duration': t.get('dt') or t.get('duration') or 0})
     return (pl.get('name') or '网易云歌单'), (pl.get('coverImgUrl') or ''), 'netease', tracks
 
 
@@ -1560,7 +1588,7 @@ def api_sync_token():
 #   /api/update/download   把 Release 里的 exe 下到临时目录
 #   /api/update/apply      写批处理：等本进程退出 → 覆盖 exe → 重新拉起
 # ---------------------------------------------------------------------------
-APP_VERSION = '1.2.1'
+APP_VERSION = '1.2.2'
 GITHUB_REPO = 'LZR-IUI/M-IUI'
 UPDATE_TTL = 600
 UPDATE_CACHE = {'at': 0.0, 'data': None}
@@ -1944,3 +1972,4 @@ if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     print(f'\n  🎵  Music player running at  http://127.0.0.1:{port}\n')
     app.run(host='127.0.0.1', port=port, threaded=True, debug=False)
+
