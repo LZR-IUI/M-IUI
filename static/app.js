@@ -1603,6 +1603,7 @@ const THEME_PRESETS = [
   { a: '#F0773F', b: '#FFC861' },   // 落日
   { a: '#9A6CF0', b: '#D98BE0' },   // 紫罗兰
   { a: '#4B6CD6', b: '#7EA0F5' },   // 墨蓝
+  { a: '#7FCFE0', b: '#E8F7FC' },   // 冰川玻璃
 ];
 const DEFAULT_THEME = { a: '#F2709C', b: '#FFB067' };
 
@@ -1642,7 +1643,7 @@ function loadTheme() {
     el.className = 'tp-swatch';
     el.dataset.a = p.a; el.dataset.b = p.b;
     el.title = p.a + ' / ' + p.b;
-    el.style.background = `linear-gradient(135deg,${p.b},${p.a})`;
+    el.style.background = 'linear-gradient(158deg,rgba(255,255,255,.66) 4%,rgba(255,255,255,.10) 42%,rgba(255,255,255,0) 68%),linear-gradient(135deg,' + p.b + ',' + p.a + ')';
     el.onclick = () => applyTheme(p.a, p.b);
     box.appendChild(el);
   });
@@ -1945,6 +1946,8 @@ function applyBg() {
   const has = !!bgState.url;
   document.body.dataset.bg = has ? 'bg' : 'none';
   el.style.setProperty('--bg-src', has ? `url("${bgState.url}")` : 'none');
+  // 液态玻璃要做"折射副本"：把壁纸同时挂到 :root，玻璃片可以拿它当背景再放大一层
+  document.documentElement.style.setProperty('--bg-src', has ? `url("${bgState.url}")` : 'none');
   el.style.setProperty('--bg-blur', (bgState.blurOn ? bgState.blur : 0) + 'px');
   el.style.setProperty('--bg-alpha', String(bgState.alpha / 100));
   const b = $('#bgBlur'); if (b) b.checked = bgState.blurOn;

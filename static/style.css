@@ -196,7 +196,10 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
 .tp-swatch{
   width:26px;height:26px;border-radius:50%;cursor:pointer;
   border:2px solid rgba(255,255,255,.9);
-  box-shadow:0 2px 8px rgba(74,52,96,.14);
+  box-shadow:
+    inset 0 1px 2px rgba(255,255,255,.92),
+    inset 0 -4px 8px rgba(74,52,96,.18),
+    0 2px 8px rgba(74,52,96,.16);
   transition:transform .12s, box-shadow .14s;
 }
 .tp-swatch:hover{transform:scale(1.10)}
@@ -390,9 +393,24 @@ button{font-family:inherit;cursor:pointer;border:none;background:none;color:inhe
   backdrop-filter:none;-webkit-backdrop-filter:none;
 }
 .brand{display:flex;align-items:center;gap:14px;flex-shrink:0;cursor:pointer;user-select:none;
-  border-radius:14px;transition:background .18s, box-shadow .18s;padding:2px 6px;margin:-2px -6px}
-.brand:hover{background:rgba(255,255,255,.28)}
-.brand.on{background:rgba(var(--accent-rgb),.14);box-shadow:inset 0 0 0 1px rgba(var(--accent-rgb),.26)}
+  border-radius:16px;transition:background .18s, box-shadow .18s, border-color .18s;
+  padding:7px 15px 7px 12px;margin:-7px -15px -7px -12px;
+  background:rgba(255,255,255,.22);
+  border:1px solid rgba(255,255,255,.58);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.90),
+    inset 0 -1px 0 rgba(255,255,255,.28),
+    0 5px 16px rgba(74,52,96,.10);
+  backdrop-filter:blur(var(--gb,10px)) saturate(1.55);
+  -webkit-backdrop-filter:blur(var(--gb,10px)) saturate(1.55);
+}
+.brand:hover{background:rgba(255,255,255,.36)}
+.brand.on{background:rgba(var(--accent-rgb),.16);
+  border-color:rgba(255,255,255,.72);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.92),
+    inset 0 0 0 1px rgba(var(--accent-rgb),.24),
+    0 6px 18px rgba(var(--accent-rgb),.18)}
 .brand-mark{display:flex;align-items:flex-end;gap:3px;height:30px;width:34px}
 .brand-mark span{flex:1;background:var(--grad);border-radius:2px;height:40%;
   animation:eq 1.1s ease-in-out infinite;box-shadow:0 2px 8px rgba(var(--accent-rgb),.35)}
@@ -1161,44 +1179,94 @@ body[data-view="search"] .home-view{display:none}
 .sync-off:hover{background:rgba(236,107,125,.1)}
 
 /* ================================================================== */
-/* 外观材质：玻璃（控制栏 / 按键做成透明玻璃片） / 毛玻璃（磨砂虚化）    */
+/* ================================================================== */
+/* 外观材质：液态玻璃（透明 + 折射 + 流动高光） / 毛玻璃（磨砂虚化）      */
 /* ================================================================== */
 body.glass-clear{
-  --gb:0px;                  /* 按键与控制栏背后不再磨砂，原样透出来 */
-  --panel-a1:.88;            /* 设置、播放列表这类弹层：留一层白保证能读 */
-  --panel-a2:.78;
-  --surf-a1:.42;             /* 播放条：大面积玻璃片 */
-  --surf-a2:.28;
+  --gb:0px;                  /* 背后不磨砂，画面原样透进来 */
+  --panel-a1:.60;            /* 弹层：薄薄一层白，主要靠折射副本撑起质感 */
+  --panel-a2:.44;
+  --surf-a1:.14;             /* 播放条：大面积玻璃片几乎全透 */
+  --surf-a2:.05;
+  --lq-rim:rgba(255,255,255,.68);
 }
-/* 播放条：一层淡白底 + 一道斜向反光，做出透明玻璃的厚度 */
-body.glass-clear .player{
-  border-color:rgba(255,255,255,.78);
-  background:
-    linear-gradient(180deg,rgba(255,255,255,var(--surf-a1)),rgba(255,255,255,var(--surf-a2))),
-    linear-gradient(112deg,rgba(255,255,255,.62) 0%,rgba(255,255,255,0) 36%,rgba(255,255,255,0) 68%,rgba(255,255,255,.30) 100%);
+
+/* 液态玻璃面：底色几乎透明 → 叠一层同一张壁纸（fixed，跟视口对齐，和页面背景
+   之间有细微位移，看起来就是折射）→ 再来一道斜向反光。 */
+body.glass-clear .player,
+body.glass-clear .brand{
+  border:1px solid var(--lq-rim);
+  isolation:isolate;
+  background-image:
+    linear-gradient(180deg,rgba(255,255,255,.26),rgba(255,255,255,.10) 52%,rgba(255,255,255,.16)),
+    linear-gradient(112deg,rgba(255,255,255,.38) 0%,rgba(255,255,255,0) 36%,rgba(255,255,255,0) 68%,rgba(255,255,255,.24) 100%);
+  background-size:auto,auto;
+  background-position:center,center;
+  background-repeat:no-repeat,no-repeat;
   box-shadow:
-    0 16px 38px rgba(74,52,96,.16),
-    0 1px 3px rgba(74,52,96,.06),
-    inset 0 1px 0 rgba(255,255,255,.96),
-    inset 0 -1px 0 rgba(255,255,255,.42);
+    0 22px 50px rgba(74,52,96,.20),
+    0 4px 12px rgba(var(--accent-rgb),.14),
+    inset 0 0 0 1px rgba(255,255,255,.30),
+    inset 0 2px 0 -1px rgba(255,255,255,.98),
+    inset 0 -2px 0 -1px rgba(255,255,255,.55),
+    inset 0 24px 32px -28px rgba(255,255,255,.95),
+    inset 0 -24px 32px -28px rgba(255,255,255,.60);
 }
-/* 弹层：同样加一条反光，边缘更亮 */
+/* 折射副本：把同一张壁纸按视口定位铺进玻璃片，再轻微虚化+提饱和，
+   和底部那张（可能被模糊过的）背景错开半档，看起来像玻璃把画面弯了一下 */
+body.glass-clear .player::after,
+body.glass-clear .brand::before{
+  content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:-1;
+  background:var(--bg-src,none) center center / cover no-repeat fixed;
+  filter:blur(2.4px) saturate(1.16) brightness(1.02);
+  opacity:.62;
+}
+body.glass-clear .brand > *{position:relative;z-index:1}
+body.glass-clear .brand{background-color:rgba(255,255,255,.30)}
+body.glass-clear .brand-text h1{background:linear-gradient(100deg,#1d1524,#3c2438 45%,#7d2c50);-webkit-background-clip:text;background-clip:text}
+
+/* 播放条上缓缓扫过的镜面高光：液态玻璃的"流动"感 */
+@keyframes lqSweep{
+  0%  {transform:translateX(-55%) rotate(7deg);opacity:0}
+  14% {opacity:.85}
+  62% {opacity:.85}
+  100%{transform:translateX(150%) rotate(7deg);opacity:0}
+}
+body.glass-clear .player::before{
+  content:'';position:absolute;top:-70%;left:0;width:34%;height:240%;pointer-events:none;z-index:0;
+  background:linear-gradient(100deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.42) 46%,rgba(255,255,255,0) 100%);
+  filter:blur(7px);
+  animation:lqSweep 9.5s cubic-bezier(.45,0,.55,1) infinite;
+}
+body.glass-clear .brand-text p{color:rgba(42,32,52,.82);text-shadow:0 1px 0 rgba(255,255,255,.65)}
+/* 玻璃模式下后面是原图，歌词靠一层白色柔光把字托住 */
+body.glass-clear .hl{text-shadow:0 0 18px rgba(255,255,255,.85),0 0 6px rgba(255,255,255,.55)}
+body.glass-clear .brand::after{
+  content:'';position:absolute;inset:0;border-radius:inherit;pointer-events:none;
+  background:linear-gradient(118deg,rgba(255,255,255,.55) 0%,rgba(255,255,255,.06) 30%,rgba(255,255,255,0) 62%,rgba(255,255,255,.22) 100%);
+}
+body.glass-clear .search{
+  background:rgba(255,255,255,.16);
+  border-color:rgba(255,255,255,.58);
+}
+body.glass-clear .tp-seg{background:rgba(120,90,150,.06);border-color:rgba(255,255,255,.42)}
+/* 弹层（设置 / 播放列表 / 退出卡）：文字密集，不做折射副本，只保留液态玻璃的边缘——
+   薄雾白 + 双线亮边 + 顶部镜面 + 一道斜反光，字照样清楚 */
 body.glass-clear .theme-pop,
 body.glass-clear .queue-pop,
 body.glass-clear .quit-card{
-  border-color:rgba(255,255,255,.80);
+  border:1px solid var(--lq-rim);
+  background-image:
+    linear-gradient(180deg,rgba(255,255,255,.95),rgba(255,255,255,.86) 58%,rgba(255,255,255,.90)),
+    linear-gradient(112deg,rgba(255,255,255,.45) 0%,rgba(255,255,255,0) 34%,rgba(255,255,255,0) 70%,rgba(255,255,255,.26) 100%);
   box-shadow:
-    0 20px 46px rgba(74,52,96,.20),
-    0 2px 6px rgba(74,52,96,.08),
-    inset 0 1px 0 rgba(255,255,255,.98),
-    inset 0 -1px 0 rgba(255,255,255,.40);
+    0 24px 54px rgba(74,52,96,.22),
+    0 4px 12px rgba(var(--accent-rgb),.12),
+    inset 0 0 0 1px rgba(255,255,255,.45),
+    inset 0 2px 0 -1px rgba(255,255,255,.98),
+    inset 0 -2px 0 -1px rgba(255,255,255,.55);
 }
-body.glass-clear .search{
-  background:rgba(255,255,255,.22);
-  border-color:rgba(255,255,255,.60);
-}
-body.glass-clear .tp-seg{background:rgba(120,90,150,.07);border-color:rgba(255,255,255,.45)}
-/* 按键：透明玻璃块（后面有画面就能看见，边缘一圈高光） */
+/* 按键：液态玻璃小珠——极淡白底 + 一圈亮边 + 上半部镜面反光 */
 body.glass-clear .tb-btn,
 body.glass-clear .rail-btn,
 body.glass-clear .rail-item,
@@ -1214,14 +1282,17 @@ body.glass-clear .dl-tool,
 body.glass-clear .t-btn,
 body.glass-clear .sync-off,
 body.glass-clear .fav-newfolder{
-  background:rgba(255,255,255,.22)!important;
-  border-color:rgba(255,255,255,.66)!important;
+  background-color:rgba(255,255,255,.14)!important;
+  background-image:
+    linear-gradient(180deg,rgba(255,255,255,.55) 0%,rgba(255,255,255,.10) 48%,rgba(255,255,255,0) 72%)!important;
+  border-color:rgba(255,255,255,.62)!important;
   backdrop-filter:none!important;
   -webkit-backdrop-filter:none!important;
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.92),
-    inset 0 -1px 0 rgba(255,255,255,.30),
-    0 5px 16px rgba(74,52,96,.10)!important;
+    inset 0 0 0 1px rgba(255,255,255,.24),
+    inset 0 1px 0 rgba(255,255,255,.95),
+    inset 0 -1px 0 rgba(255,255,255,.35),
+    0 6px 16px rgba(74,52,96,.12)!important;
 }
 body.glass-clear .tb-btn:hover,
 body.glass-clear .rail-btn:hover,
@@ -1236,9 +1307,9 @@ body.glass-clear .fav-btn:hover,
 body.glass-clear .dl-tool:hover,
 body.glass-clear .t-btn:hover,
 body.glass-clear .fav-newfolder:hover{
-  background:rgba(255,255,255,.38)!important;
+  background-color:rgba(255,255,255,.28)!important;
 }
-/* 选中态 / 播放键仍走主题渐变，别被透明底盖掉 */
+/* 选中态 / 播放键：主题渐变上再压一层玻璃高光，像彩色玻璃 */
 body.glass-clear .rail-btn.on,
 body.glass-clear .rail-item.on,
 body.glass-clear .np-q-btn.on,
@@ -1246,10 +1317,12 @@ body.glass-clear .np-lyric-btn.on,
 body.glass-clear .fav-btn.primary,
 body.glass-clear .tp-mini.hot,
 body.glass-clear .t-btn.play{
-  background:var(--grad)!important;
+  background:linear-gradient(180deg,rgba(255,255,255,.42),rgba(255,255,255,0) 62%),var(--grad)!important;
   color:var(--on-grad,#fff)!important;
-  border-color:transparent!important;
-  box-shadow:0 6px 18px rgba(var(--accent-rgb),.30)!important;
+  border-color:rgba(255,255,255,.55)!important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.75),
+    0 8px 22px rgba(var(--accent-rgb),.32)!important;
 }
 
 /* ================================================================== */
@@ -1303,3 +1376,4 @@ body.btn-solid .t-btn.play{
   box-shadow:0 6px 18px rgba(var(--accent-rgb),.32)!important;
 }
 body.btn-solid .t-btn.play:hover{filter:brightness(1.05)}
+
