@@ -707,12 +707,17 @@ def api_playback():
 @app.route('/api/glass', methods=['GET', 'POST'])
 def api_glass():
     if request.method == 'POST':
+        data = request.get_json(silent=True) or {}
         try:
-            a = int((request.get_json(silent=True) or {}).get('alpha', 77))
+            a = int(data.get('alpha', 77))
         except Exception:
             a = 77
         DL_STATE['glass_alpha'] = max(0, min(255, a))
-    return jsonify({'alpha': int(DL_STATE.get('glass_alpha', 77))})
+        m = str(data.get('material') or '').strip().lower()
+        if m in ('accent', 'mica', 'tabbed', 'none'):
+            DL_STATE['glass_material'] = m
+    return jsonify({'alpha': int(DL_STATE.get('glass_alpha', 77)),
+                    'material': str(DL_STATE.get('glass_material', 'accent'))})
 
 
 @app.route('/api/debug')
@@ -1588,7 +1593,7 @@ def api_sync_token():
 #   /api/update/download   把 Release 里的 exe 下到临时目录
 #   /api/update/apply      写批处理：等本进程退出 → 覆盖 exe → 重新拉起
 # ---------------------------------------------------------------------------
-APP_VERSION = '1.2.6'
+APP_VERSION = '1.2.7'
 GITHUB_REPO = 'LZR-IUI/M-IUI'
 UPDATE_TTL = 600
 UPDATE_CACHE = {'at': 0.0, 'data': None}
@@ -1972,6 +1977,7 @@ if __name__ == '__main__':
     port = int(os.environ.get('PORT', 5000))
     print(f'\n  🎵  Music player running at  http://127.0.0.1:{port}\n')
     app.run(host='127.0.0.1', port=port, threaded=True, debug=False)
+
 
 
 

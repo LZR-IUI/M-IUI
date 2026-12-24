@@ -48,6 +48,8 @@ STORAGE = os.path.join(DATA_DIR, 'webview_data')
 TRANSPARENT = os.environ.get('WLY_OPAQUE', '') != '1'
 # 玻璃浓度：AABBGGRR，越低越透（0x4D≈30% 白，0x66≈40% 白，0x8C≈55% 白）
 GLASS_TINT = 0x4DFFFFFF
+# 窗口背板：accent = 真透出窗口后方的画面（桌面/其他应用）；mica / tabbed = 取桌面壁纸；none = 不要模糊
+GLASS_MAT = os.environ.get('WLY_GLASS_MAT', 'acrylic').strip().lower() or 'acrylic'
 
 _server = None
 _owns_server = False
@@ -111,6 +113,18 @@ class Bridge:
                 _main_win.destroy()
         except Exception:
             pass
+
+    def set_glass(self, material='acrylic', alpha=77):
+        """设置窗口背板 + 玻璃浓度（即时生效，页面调一次就落下去）。"""
+        global GLASS_MAT
+        try:
+            mat = str(material or 'acrylic').strip().lower()
+            if mat not in ('acrylic', 'mica', 'tabbed', 'none', 'accent'):
+                mat = 'acrylic'
+            GLASS_MAT = mat
+            return _apply_backdrop(main_hwnd(), mat, alpha)
+        except Exception:
+            return False
 
     # ---- 无边框窗口的边缘缩放 -------------------------------------------
     def resize_begin(self, direction, sx, sy):
@@ -350,18 +364,20 @@ def _watch_lyrics_window(win):
             size_h = int(d.get('h') or 0)
         except Exception:
             on = False
-        # 每 ~2.7 秒同步一次玻璃浓度，并重新贴一次 Acrylic（DWM 有时会把它丢掉）
+        # 每 ~2.7 秒同步一次玻璃浓度/背板，并重新贴一次（DWM 有时会把它丢掉）
         if ticks % 3 == 0:
             try:
                 with urllib.request.urlopen(gurl, timeout=2) as r:
-                    a = int(json.loads(r.read().decode('utf-8')).get('alpha', -1))
+                    g = json.loads(r.read().decode('utf-8'))
+                a = int(g.get('alpha', -1))
+                m = str(g.get('material') or '').strip().lower()
+                if m not in ('accent', 'mica', 'tabbed', 'none'):
+                    m = GLASS_MAT
                 if 0 < a < 256:
-                    tint = (a << 24) | 0x00FFFFFF
-                    import ctypes
-                    hwnd = ctypes.windll.user32.FindWindowW(None, APP_NAME)
+                    hwnd = main_hwnd()
                     if hwnd:
-                        _acrylic(hwnd, tint)
-                        applied = tint
+                        _apply_backdrop(hwnd, m, a)
+                        applied = (a << 24) | 0x00FFFFFF
             except Exception:
                 pass
             if shown and lyr_hwnd:
@@ -535,8 +551,6 @@ def _apply_shell_style():
         dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(0)), 4)   # 0 = 浅色标题栏
         # 去掉窗口最外圈那条深色 1px 边线（这是「右侧黑边」的直接来源）
         dwm.DwmSetWindowAttribute(hwnd, 34, ctypes.byref(ctypes.c_uint(0xFFFFFFFE)), 4)
-        # 系统级毛玻璃背景：让窗口后面的内容被真实模糊（Win11 22H2+）
-        dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(3)), 4)   # 3 = Acrylic
 
         # 注意：不要再调用 DwmExtendFrameIntoClientArea，它会让 SWCA 的 Acrylic 失效
         # （窗口只剩「全透明」，看不到模糊）
@@ -549,7 +563,92 @@ def _apply_shell_style():
     except Exception:
         pass
 
-    _acrylic(hwnd, GLASS_TINT)
+    _apply_backdrop(hwnd, GLASS_MAT)
+
+
+def _no_accent(hwnd):
+    """关掉 AccentPolicy（AccentState = 0）。"""
+    import ctypes
+    try:
+        class ACCENTPOLICY(ctypes.Structure):
+            _fields_ = [('AccentState', ctypes.c_int), ('AccentFlags', ctypes.c_int),
+                        ('GradientColor', ctypes.c_uint), ('AnimationId', ctypes.c_int)]
+
+        class WINCOMPATTRDATA(ctypes.Structure):
+            _fields_ = [('Attribute', ctypes.c_int), ('Data', ctypes.c_void_p),
+                        ('SizeOfData', ctypes.c_size_t)]
+
+        accent = ACCENTPOLICY(0, 0, 0, 0)
+        data = WINCOMPATTRDATA(19, ctypes.cast(ctypes.byref(accent), ctypes.c_void_p),
+                               ctypes.sizeof(accent))
+        ctypes.windll.user32.SetWindowCompositionAttribute(hwnd, ctypes.byref(data))
+    except Exception:
+        pass
+
+
+def _find_main_hwnd():
+    """按标题找不到时，用 EnumWindows 兜底（标题偶发带不可见字符）。"""
+    import ctypes
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    hits = []
+
+    def cb(hwnd, _):
+        n = u.GetWindowTextLengthW(hwnd)
+        if n:
+            buf = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(hwnd, buf, n + 1)
+            if buf.value == APP_NAME and u.IsWindowVisible(hwnd):
+                hits.append(int(hwnd))
+        return True
+
+    u.EnumWindows(PROC(cb), 0)
+    return hits[0] if hits else 0
+
+
+def main_hwnd():
+    import ctypes
+    return ctypes.windll.user32.FindWindowW(None, APP_NAME) or _find_main_hwnd()
+
+
+def _apply_backdrop(hwnd, mat='accent', alpha=77):
+    """窗口背板三选一：
+
+    accent  —— AccentPolicy Acrylic：模糊**窗口正后方的实时画面**（桌面、其他应用都算），
+               这才是「透出桌面」；浓度由 alpha（0-255）控制。
+    mica    —— DWM 系统背板，取桌面壁纸（叠在别的应用上时看不到那个应用）。
+    tabbed  —— 同 Mica，更暗一点。
+    none    —— 完全不要模糊。
+    """
+    import ctypes
+    if not hwnd:
+        return False
+    mat = str(mat or 'accent').strip().lower()
+    try:
+        a = max(0, min(255, int(alpha)))
+    except Exception:
+        a = 77
+    dwm = ctypes.windll.dwmapi
+    BACKDROP = {'none': 1, 'mica': 2, 'acrylic': 3, 'tabbed': 4}
+    try:
+        if mat == 'acrylic':
+            # 默认：DWM 亚克力背板 + AccentPolicy 白纱（和 1.2.6 的观感保持一致）
+            dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(3)), 4)
+            _acrylic(hwnd, (a << 24) | 0x00FFFFFF)
+        elif mat in ('mica', 'tabbed'):
+            # 云母系背板：不要再叠 AccentPolicy，两层同上会互相打架（发灰/发黑）
+            _no_accent(hwnd)
+            dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(BACKDROP[mat])), 4)
+        elif mat == 'none':
+            _no_accent(hwnd)
+            dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)
+        else:  # accent：只留 AccentPolicy，模糊窗口正后方的实时画面
+            dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)
+            _acrylic(hwnd, (a << 24) | 0x00FFFFFF)
+        return True
+    except Exception:
+        return False
 
 
 def _acrylic(hwnd, tint=0x8CFFFFFF):

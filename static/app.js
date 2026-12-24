@@ -1845,9 +1845,55 @@ function loadLookExtras() {
   applyBtnGlow(glow, false);
 }
 
+/* 窗口背板：真透出桌面 / 取壁纸 / 深色壁纸 / 不要模糊
+   真正生效的是外壳（Win32 DWM），页面只负责把选择传下去 + 记住 */
+const GLASS_MAT_KEY = 'miui_glass_mat';
+let glassMat = 'acrylic';
+let glassAlphaPct = 30;
+
+function applyGlassMat(mat, persist) {
+  const ok = ['acrylic', 'mica', 'tabbed', 'none'];
+  glassMat = ok.includes(mat) ? mat : 'acrylic';
+  document.querySelectorAll('#glassMat button').forEach((b) => {
+    b.classList.toggle('on', b.dataset.mat === glassMat);
+  });
+  if (persist) {
+    try { localStorage.setItem(GLASS_MAT_KEY, glassMat); } catch (e) { /* ignore */ }
+  }
+  // 即时下发到外壳（pywebview 暴露的 api），同时写回服务端以便重贴
+  const api = (typeof pvApi === 'function') ? pvApi() : null;
+  const alpha = Math.max(1, Math.round(glassAlphaPct * 2.55));
+  if (api && api.set_glass) {
+    try { api.set_glass(glassMat, alpha); } catch (e) { /* ignore */ }
+  }
+  fetch('/api/glass', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ alpha, material: glassMat }),
+  }).catch(() => {});
+}
+function loadGlassMat() {
+  let m = 'acrylic';
+  try {
+    const v = localStorage.getItem(GLASS_MAT_KEY);
+    if (v) m = v;
+  } catch (e) { /* ignore */ }
+  glassMat = ['acrylic','mica','tabbed','none'].includes(m) ? m : 'acrylic';
+  applyGlassMat(glassMat, false);
+}
+// 外壳就绪后再下发一次（页面可能比 pywebview.api 先跑起来）
+if (!window.__glassMatHooked) {
+  window.__glassMatHooked = true;
+  window.addEventListener('pywebviewready', () => {
+    try { applyGlassMat(glassMat, false); } catch (e) { /* ignore */ }
+  });
+  setTimeout(() => { try { applyGlassMat(glassMat, false); } catch (e) { /* ignore */ } }, 1200);
+}
+
 $('#themePop').addEventListener('click', (e) => {
   const g = e.target.closest('#glassMode button');
   if (g) { applyGlassMode(g.dataset.glass, true); return; }
+  const m = e.target.closest('#glassMat button');
+  if (m) { applyGlassMat(m.dataset.mat, true); return; }
 });
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'btnGlow') applyBtnGlow(e.target.value, true);
@@ -1926,10 +1972,12 @@ function loadGlass() {
   applyGlass(saved, false);
   const s = $('#tpGlass');
   if (s) s.value = String(Math.round(saved));
+  loadGlassMat();
 }
 function applyGlass(v, persist) {
   v = Math.max(0, Math.min(100, v));
   const a = v / 100;
+  glassAlphaPct = v;
   // 双保险：CSS 变量 + body 内联背景，任一条链路生效都能看到变化
   document.documentElement.style.setProperty('--glass', String(a));
   document.body.style.backgroundColor = `rgba(255,255,255,${a})`;
@@ -1938,9 +1986,15 @@ function applyGlass(v, persist) {
   if (persist) {
     try { localStorage.setItem('miui_glass', String(Math.round(v))); } catch (e) { /* ignore */ }
   }
+  const alpha = Math.max(6, Math.round(v * 2.55));
+  // 浓度同时喂给外壳（Acrylic 的 alpha），页面白纱和系统磨砂一起变
+  const api = (typeof pvApi === 'function') ? pvApi() : null;
+  if (api && api.set_glass) {
+    try { api.set_glass(glassMat, alpha); } catch (e) { /* ignore */ }
+  }
   fetch('/api/glass', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ alpha: Math.max(6, Math.round(v * 2.55)) }),
+    body: JSON.stringify({ alpha, material: glassMat }),
   }).catch(() => {});
   // 白纱厚度变了，"眼睛看到的底"也跟着变，重算一次深浅字
   try { bgToneUrl = null; detectBgTone(bgState.url || ''); } catch (e) { /* bgState 尚未初始化 */ }
@@ -2589,3 +2643,4 @@ if ($('#updBtn')) {
   };
   setTimeout(() => checkUpdate(false), 3500);     // 启动后静默查一次
 }
+
