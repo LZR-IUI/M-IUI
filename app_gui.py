@@ -51,6 +51,11 @@ GLASS_TINT = 0x4D1A1214
 # 兼容旧参数：背板已统一成「Acrylic 模糊 + 深色底」，此项不再分支
 GLASS_MAT = os.environ.get('WLY_GLASS_MAT', 'acrylic').strip().lower() or 'acrylic'
 
+# 最小化前记下的正常窗口矩形 (x, y, w, h)：从托盘/任务栏放回来时如果被系统
+# 缩成了奇怪的尺寸，就按这个摆回去
+_LAST_RECT = (0, 0, 0, 0)
+_LAST_RECT_TS = 0.0
+
 _server = None
 _owns_server = False
 _main_win = None
@@ -99,20 +104,94 @@ def _win_rect(hwnd):
 class Bridge:
     """暴露给页面的窗口控制（无边框自绘标题栏用）"""
 
+    def refresh_round(self):
+        """页面尺寸变了就重新切一次窗口圆角（拖动改大小用，不动窗口尺寸）。"""
+        try:
+            hwnd = _hwnd_of(APP_NAME)
+            if not hwnd:
+                return False
+            ctypes.windll.user32.InvalidateRect(hwnd, None, True)
+            return True
+        except Exception:
+            return False
+
     def minimize(self):
-        """最小化到任务栏（无边框窗口用 ShowWindow 兜底）。"""
+        """最小化到任务栏。
+
+        只走一条路径：以前 pywebview 的 minimize() 之后再补一次 SW_MINIMIZE，
+        两次最小化会让窗口记录下错误的"还原尺寸/位置"，从托盘/任务栏放回来时
+        页面被裁掉一块（右下角控件看不见）。现在只在第一条路径没生效时才兜底。
+        """
+        global _LAST_RECT, _LAST_RECT_TS
+        import ctypes
+        u = ctypes.windll.user32
+        try:
+            hwnd = _hwnd_of(APP_NAME)
+            if hwnd:
+                x, y, cw, ch = _win_rect(hwnd)
+                if cw > 400 and ch > 300:
+                    global _LAST_RECT_TS
+                    _LAST_RECT = (x, y, cw, ch)
+                    _LAST_RECT_TS = time.time()
+        except Exception:
+            pass
+        done = False
         try:
             if _main_win:
                 _main_win.minimize()
+                done = True
         except Exception:
-            pass
+            done = False
         try:
-            import ctypes
             hwnd = _hwnd_of(APP_NAME)
-            if hwnd:
-                ctypes.windll.user32.ShowWindow(hwnd, 6)   # SW_MINIMIZE
+            if hwnd and (not done or not u.IsIconic(hwnd)):
+                u.ShowWindow(hwnd, 6)   # SW_MINIMIZE
         except Exception:
             pass
+
+    def sync_window(self, w=0, h=0):
+        """页面在"还原/重新可见"后报上自己的视口尺寸，宿主把窗口摆回去。
+
+        从最小化恢复时，WebView2 偶尔还按最小化前的尺寸画，窗口却被系统
+        缩成了别的尺寸——表现就是右下角被裁掉一截。这里以页面视口为准，
+        把窗口外框对齐到页面尺寸，尺寸一致时只轻推一下逼它重排。
+        """
+        import ctypes
+        u = ctypes.windll.user32
+        try:
+            hwnd = _hwnd_of(APP_NAME)
+            if not hwnd:
+                return False
+            w = int(w or 0)
+            h = int(h or 0)
+            if w < 700 or h < 500:
+                return False
+            x, y, cw, ch = _win_rect(hwnd)
+            if cw <= 0 or ch <= 0:
+                return False
+            # 刚从小化状态放回来：窗口的尺寸/位置都可能被系统挪过，直接按最小化
+            # 前记下的矩形摆回去（只修一次，之后用户自己拖/改大小都不再干预）
+            lx, ly, lw, lh = _LAST_RECT
+            if (time.time() - _LAST_RECT_TS) < 10 and lw > 400 and lh > 300:
+                globals()['_LAST_RECT_TS'] = 0.0
+                if (abs(cw - lw) > 2 or abs(ch - lh) > 2
+                        or abs(x - lx) > 2 or abs(y - ly) > 2):
+                    u.SetWindowPos(hwnd, 0, lx, ly, lw, lh, 0x0004 | 0x0010)
+                u.InvalidateRect(hwnd, None, True)
+                return True
+            if abs(cw - w) <= 2 and abs(ch - h) <= 2:
+                pass
+            else:
+                u.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004 | 0x0010)
+            # 最小化/还原有可能把 DWM 那套设置丢掉，补一遍
+            try:
+                _apply_backdrop(hwnd, GLASS_MAT, _glass_alpha())
+            except Exception:
+                pass
+            u.InvalidateRect(hwnd, None, True)
+            return True
+        except Exception:
+            return False
 
     def maximize(self):
         try:
@@ -751,14 +830,44 @@ def _apply_backdrop(hwnd, mat='acrylic', alpha=77):
     except Exception:
         pass
     try:
-        # DWMWA_WINDOW_CORNER_PREFERENCE = 33 → DWMWCP_ROUND(2)：
-        # 让系统也按圆角裁一次窗口，页面那层圆角万一被固定层盖住也不会露直角
+        # DWMWA_WINDOW_CORNER_PREFERENCE = 33 → DWMWCP_DONOTROUND(1)：
+        # 系统的圆角半径是固定的（约 8px），跟页面想要的 26px 对不上——两个弧
+        # 一叠，角上就会露出一小块"舌头"似的亮边。所以系统这层不裁，改由下面
+        # SetWindowRgn 按和页面完全一致的半径把窗口形状切出来。
         ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, 33, ctypes.byref(ctypes.c_int(2)), 4)
+            hwnd, 33, ctypes.byref(ctypes.c_int(1)), 4)
     except Exception:
         pass
     _no_accent(hwnd)                                      # AccentState = 0
     return True
+
+
+def _apply_round_region(hwnd, css_radius=26):
+    """按页面的圆角半径给窗口本身切形状（SetWindowRgn）。
+
+    透明无边框窗如果只靠页面裁圆角，窗口矩形还是方的：角上那一小块既不属于
+    页面的圆角，又还在窗口里，系统圆角和页面圆角半径不等时就露出一截"突出"。
+    这里用和 CSS 同样的半径切窗口区域，两者完全重合，角上就是干净的一条弧。
+    """
+    try:
+        import ctypes
+        u = ctypes.windll.user32
+        g = ctypes.windll.gdi32
+        x, y, w, h = _win_rect(hwnd)
+        if w <= 0 or h <= 0:
+            return False
+        try:
+            dpi = u.GetDpiForWindow(hwnd) or 96
+        except Exception:
+            dpi = 96
+        r = max(2, int(round(float(css_radius) * dpi / 96.0)))
+        rgn = g.CreateRoundRectRgn(0, 0, w + 1, h + 1, r * 2, r * 2)
+        if not rgn:
+            return False
+        u.SetWindowRgn(hwnd, rgn, True)   # 成功后 rgn 归系统管，不要再删
+        return True
+    except Exception:
+        return False
 
 
 def _acrylic(hwnd, tint=0x8CFFFFFF, state=4):

@@ -2612,3 +2612,52 @@ if ($('#updBtn')) {
   setTimeout(() => checkUpdate(false), 3500);     // 启动后静默查一次
 }
 
+
+/* ---- 最小化 / 托盘放回来之后的自愈 ----
+   症状：最小化到任务栏（或托盘）再放出来，WebView2 有时还按最小化前的尺寸画，
+   窗口却被系统缩了一点，右下角（齿轮、音量、进度条）就被裁掉一截。
+   做法：重新可见 / 获得焦点时，先把可能残留的缩放清掉、派发一次 resize，
+   再把页面自己的视口尺寸报给宿主（Bridge.sync_window），由宿主把窗口摆回去。 */
+(function bindRestoreHeal(){
+  var timer = null, wasHidden = document.visibilityState === 'hidden';
+
+  function heal(){
+    try { document.documentElement.style.zoom = ''; } catch(e) {}
+    try { document.body.style.zoom = ''; } catch(e) {}
+    try { window.dispatchEvent(new Event('resize')); } catch(e) {}
+    var api = window.pywebview && window.pywebview.api;
+    if (api && typeof api.sync_window === 'function') {
+      try { api.sync_window(window.innerWidth, window.innerHeight); } catch(e) {}
+    }
+    if (typeof refreshTone === 'function') { try { refreshTone(); } catch(e) {} }
+  }
+  function schedule(delay){
+    clearTimeout(timer);
+    timer = setTimeout(heal, delay || 280);
+  }
+
+  document.addEventListener('visibilitychange', function(){
+    if (document.visibilityState === 'visible') {
+      wasHidden = false;
+      schedule(320);
+    } else {
+      wasHidden = true;
+    }
+  });
+  window.addEventListener('focus', function(){ schedule(340); });
+  window.addEventListener('pageshow', function(){ schedule(150); });
+})();
+
+/* 拖动改窗口大小之后重新切窗口圆角区域（只切形状，不动尺寸，避免 resize 抖动） */
+(function bindRoundFollow(){
+  var t = null;
+  window.addEventListener('resize', function(){
+    clearTimeout(t);
+    t = setTimeout(function(){
+      var api = window.pywebview && window.pywebview.api;
+      if (api && typeof api.refresh_round === 'function') {
+        try { api.refresh_round(); } catch(e) {}
+      }
+    }, 220);
+  });
+})();
