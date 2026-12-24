@@ -15,7 +15,7 @@
 
 <div class="titlebar pywebview-drag-region">
   <div class="tb-brand pywebview-drag-region">
-    <span class="tb-dot"></span><span class="tb-name">M-IUI</span>
+    <span class="tb-dot"></span><span class="tb-name">M-IUI</span><span class="tb-sub" id="brandSub"></span>
   </div>
   <div class="tb-actions">
     <button id="minBtn" class="tb-btn" title="最小化到任务栏">&#8211;</button>
@@ -43,7 +43,7 @@
         <div class="tp-sec-title">副标题</div>
         <input class="tp-input" id="tpSubtitle" type="text" maxlength="40" spellcheck="false"
                placeholder="M-IUI · powered by musicdl">
-        <div class="tp-hint">显示在左上角标题下面，留空用默认文字</div>
+        <div class="tp-hint">显示在顶部标题栏「M-IUI」右边，留空用默认文字</div>
       </div>
 
       <div class="tp-sec">
@@ -91,7 +91,7 @@
           <input type="range" id="tpTp" min="0" max="100" step="2" value="70">
         </div>
         <div class="tp-hint" id="glassNote">玻璃：控制栏与按键变成透明玻璃，后面的画面直接透出来，只有边缘一圈高光。毛玻璃：磨砂虚化，柔成一片。按键本身是透明玻璃片，字和图标按壁纸明暗自动取黑/白，外圈是一层光边。</div>
-        <div class="tp-hint" id="backdropNote">窗口透明度只管整窗那层深色底纱：往右越透（后面的桌面和别的程序透得更清楚），往左越实（底色更深、字更清楚）。系统那层磨砂模糊一直都在，透明度 100% 时只剩模糊、没有底色。</div>
+        <div class="tp-hint" id="backdropNote">窗口透明度只管整窗那层深色底纱：往右越透（后面的桌面和别的程序一字不差地透出来），往左越实（底色更深、字更清楚）。100% 就是完全透出，只有字和按钮浮在桌面上；字色会自动按背后画面的亮暗切黑白。</div>
       </div>
 
       <div class="tp-sec">
@@ -155,16 +155,6 @@
 </div>
 
 <header class="topbar">
-  <div class="brand" id="brandBtn" title="设置" role="button" tabindex="0">
-    <div class="brand-mark" id="brandMark">
-      <span></span><span></span><span></span><span></span><span></span>
-    </div>
-    <div class="brand-text">
-      <h1>M-IUI</h1>
-      <p id="brandSub">M-IUI · powered by musicdl</p>
-    </div>
-  </div>
-
   <button class="back-btn" id="backBtn" type="button" hidden>
     <svg viewBox="0 0 24 24" width="13" height="13"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
     <span>返回</span>
@@ -363,6 +353,12 @@
       </svg>
       <span class="np-q-badge" id="queueBadge" hidden>3</span>
     </button>
+    <button class="np-q-btn np-set-btn" id="setBtn" type="button" title="设置" aria-label="设置">
+      <svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true">
+        <path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4z" fill="none" stroke="currentColor" stroke-width="1.8"/>
+        <path d="M19.4 13.2a7.6 7.6 0 0 0 0-2.4l2-1.5-2-3.4-2.3.9a7.5 7.5 0 0 0-2.1-1.2L14.6 3H9.4l-.4 2.6a7.5 7.5 0 0 0-2.1 1.2l-2.3-.9-2 3.4 2 1.5a7.6 7.6 0 0 0 0 2.4l-2 1.5 2 3.4 2.3-.9a7.5 7.5 0 0 0 2.1 1.2l.4 2.6h5.2l.4-2.6a7.5 7.5 0 0 0 2.1-1.2l2.3.9 2-3.4-2-1.5z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>
+      </svg>
+    </button>
     <div class="vol">
       <svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 9v6h4l5 5V4L8 9H4z" fill="currentColor"/></svg>
       <div class="vol-track" id="volTrack"><div class="vol-fill" id="volFill"></div></div>
@@ -509,3 +505,4 @@
 <script src="/static/sync-ui.js"></script>
 </body>
 </html>
+

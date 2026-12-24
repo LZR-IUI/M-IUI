@@ -1600,7 +1600,7 @@ $('#quitModal').addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape') return;
   const pop = $('#themePop');
-  if (pop && !pop.hidden) { pop.hidden = true; $('#brandBtn').classList.remove('on'); return; }
+  if (pop && !pop.hidden) { pop.hidden = true; const b = $('#setBtn'); if (b) b.classList.remove('on'); return; }
   if (!$('#sourceModal').hidden) { closeSource(); return; }
   if (!$('#pickModal').hidden) { closePick(); return; }
   if (!$('#inputModal').hidden) { closeInput(); return; }
@@ -1673,26 +1673,28 @@ function loadTheme() {
   });
 })();
 
-/* 设置入口藏在左上角 logo 里：点 logo 开／关设置 */
+/* 设置入口：控制栏右侧的小齿轮（1.2.12 起从左上角 logo 挪下来） */
 function toggleSettings(force) {
   const pop = $('#themePop');
   if (!pop) return;
   pop.hidden = typeof force === 'boolean' ? !force : !pop.hidden;
-  $('#brandBtn').classList.toggle('on', !pop.hidden);
+  const b = $('#setBtn');
+  if (b) b.classList.toggle('on', !pop.hidden);
 }
-$('#brandBtn').onclick = (e) => {
-  e.stopPropagation();
-  toggleSettings();
-};
-$('#brandBtn').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggleSettings(); }
-});
+const $setBtn = $('#setBtn');
+if ($setBtn) {
+  $setBtn.onclick = (e) => {
+    e.stopPropagation();
+    toggleSettings();
+  };
+}
 document.addEventListener('click', (e) => {
   const pop = $('#themePop');
-  if (pop.hidden) return;
-  if (e.target.closest('#themePop') || e.target.closest('#brandBtn')) return;
+  if (!pop || pop.hidden) return;
+  if (e.target.closest('#themePop') || e.target.closest('#setBtn')) return;
   pop.hidden = true;
-  $('#brandBtn').classList.remove('on');
+  const b = $('#setBtn');
+  if (b) b.classList.remove('on');
 });
 $('#tpA').oninput = (e) => applyTheme(e.target.value, $('#tpB').value);
 $('#tpB').oninput = (e) => applyTheme($('#tpA').value, e.target.value);
