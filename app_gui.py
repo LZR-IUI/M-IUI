@@ -116,6 +116,10 @@ class Bridge:
         """调试用：隐藏再显示，重建透明合成。"""
         return _alpha_repair('cycle')
 
+    def nudge(self):
+        """调试用：抖一下 WebView2 控件尺寸，强制重绘。"""
+        return _nudge_webview(force=True)
+
     def test_region(self, r=26):
         """调试用：按页面半径切窗口形状，并强制整窗重绘。"""
         try:
@@ -219,7 +223,7 @@ class Bridge:
                 pass
             else:
                 u.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004 | 0x0010)
-            # 最小化/还原有可能把 DWM 那套设置和 WebView2 的透明背景丢掉，补一遍
+            # 最小化/还原有可能把 DWM 那套设置丢掉，补一遍
             try:
                 _apply_backdrop(hwnd, GLASS_MAT, _glass_alpha())
             except Exception:
@@ -764,7 +768,9 @@ def _apply_shell_style():
     # 圆角 + 浅色标题栏 + Acrylic（Win11 22H2+ 生效，旧系统自动忽略）
     try:
         dwm = ctypes.windll.dwmapi
-        CORNER_ROUND = 2
+        # 系统那圈固定约 8px 的圆角跟页面的 26px 对不上，两个弧一叠就在角上
+        # 露出一小片亮边。窗口形状完全交给页面，系统这层不裁。
+        CORNER_ROUND = 1
         dwm.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(ctypes.c_int(CORNER_ROUND)), 4)
         dwm.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(ctypes.c_int(0)), 4)   # 0 = 浅色标题栏
         # 去掉窗口最外圈那条深色 1px 边线（这是「右侧黑边」的直接来源）
@@ -782,13 +788,14 @@ def _apply_shell_style():
         pass
 
     _apply_backdrop(hwnd, GLASS_MAT)
-    # 启动时就按页面圆角切一次窗口形状（理由见 _apply_window_shape），并起一个
-    # 轻量轮询，尺寸变化/区域被系统丢掉时自动补切。
-    _apply_window_shape(hwnd)
+    # 形状不再切（见 _apply_window_shape 的说明），四角全靠页面自己裁。
+    # 冷启动时窗口可能一起手就落在"合成丢了"的状态（页面正常、就是不透），
+    # 所以起来 1.6 秒后无条件复位一次；之后交给看门狗盯着。
+    _heal_transparency(1.6)
     try:
-        if not globals().get('_SHAPE_WATCH_ON'):
-            globals()['_SHAPE_WATCH_ON'] = True
-            threading.Thread(target=_watch_window_shape, daemon=True).start()
+        if not globals().get('_ALPHA_WATCH_ON'):
+            globals()['_ALPHA_WATCH_ON'] = True
+            threading.Thread(target=_transparency_watch, daemon=True).start()
     except Exception:
         pass
 
@@ -1013,40 +1020,143 @@ def _reassert_webview_transparent(mode='soft'):
     return not str(res).startswith(('no ', 'ERR', 'timeout'))
 
 
+def _screen_px(x, y):
+    """读屏幕上一个点的颜色（R, G, B）；失败返回 None。"""
+    try:
+        u = ctypes.windll.user32
+        g = ctypes.windll.gdi32
+        hdc = u.GetDC(0)
+        try:
+            c = int(g.GetPixel(hdc, int(x), int(y)))
+        finally:
+            u.ReleaseDC(0, hdc)
+        if c < 0:
+            return None
+        return (c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
+    except Exception:
+        return None
 
-def _apply_window_shape(hwnd=None, hard=False):
-    """按页面的 26px 圆角把窗口本身的形状切出来（SetWindowRgn）。
 
-    只靠页面 border-radius 裁圆角时，WebView2 重建合成（最小化→还原之后
-    一定会发生）会把根元素的圆角裁剪丢掉：页面于是把整块方形都涂上自己的
-    半透明底，圆弧外那圈本来该透出桌面的地方就变成一块浅色楔形——用户说的
-    "角上有小尖角""背景变白"都是这一个现象。切窗口形状以后，圆弧外面根本
-    没有窗口，也就不可能再露出来。
+def _window_looks_opaque(hwnd):
+    """窗口是不是退成了"不透"（角上那一点变成窗体的浅灰底色）。
 
-    两个坑（1.2.20 实测踩到的）：
-    1. 切完必须让窗口连同子窗口一起重绘，否则 WebView2 不跟着刷，整窗变成
-       一块空白灰（就是"背景变白"的另一个版本）。
-    2. 不能每次都带 SWP_FRAMECHANGED：还原动画期间连着重算窗口框架，会把
-       WebView2 的渲染面搞死，页面就再也不画了。只有尺寸变化（hard=True）
-       才需要它。
+    圆角是页面裁的，正常情况下窗口左上角往里 2px 就应该直接是桌面画面；一旦
+    WebView2 丢掉透明合成，那里就变成窗体 BackColor（Control ≈ 240,240,240），
+    跟紧挨着窗口外的那一点对不上。只有"角上恰好是 240 上下"才判为异常，
+    误报概率很低。
     """
     try:
-        hwnd = hwnd or _main_form_hwnd()
-        if not hwnd:
+        x, y, w, h = _win_rect(hwnd)
+        if w < 200 or h < 200:
             return False
-        ok = _apply_round_region(hwnd, 26)
-        u = ctypes.windll.user32
-        if hard:
-            u.SetWindowPos(hwnd, 0, 0, 0, 0, 0,
-                           0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
-        u.InvalidateRect(hwnd, None, True)
-        try:
-            u.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100 | 0x0400)
-        except Exception:
-            pass
-        return ok
+        a = _screen_px(x + 2, y + 2)
+        b = _screen_px(x - 10, y + 2)
+        if a is None:
+            return False
+        if abs(a[0] - 240) > 4 or abs(a[1] - 240) > 4 or abs(a[2] - 240) > 4:
+            return False
+        if b is None:
+            return True
+        return (abs(a[0] - b[0]) + abs(a[1] - b[1]) + abs(a[2] - b[2])) > 12
     except Exception:
         return False
+
+
+def _transparency_watch():
+    """盯着窗口的透明度，掉了就自己救回来。
+
+    为什么要有这个循环：丢透明合成不是某一次操作导致的，冷启动、页面起来后
+    按视口尺寸对窗口做的那一次 resize、最小化还原……都会把它踢掉，而且概率
+    不定——只在"这些路径上补一刀"永远会漏，1.2.19/1.2.20 都是这么被用户抓到
+    的。改成"每 1.5 秒看两个像素"：角落那点该是桌面画面，画面中间那几点该是
+    页面内容；哪个不对就当场复位。
+
+    修的顺序不能反：先 1px 抖动（救"页面不重绘"），再 Hide/Show（救"不透"）。
+    抖动会把透明合成再踢掉一次，所以只有画面确实死了才抖动。
+    """
+    fails = 0
+
+    def _flat(c):
+        return (c is not None and abs(c[0] - 240) <= 4
+                and abs(c[1] - 240) <= 4 and abs(c[2] - 240) <= 4)
+
+    while True:
+        try:
+            time.sleep(1.5)
+            hwnd = _main_form_hwnd()
+            if not hwnd:
+                continue
+            u = ctypes.windll.user32
+            if u.IsIconic(hwnd) or not u.IsWindowVisible(hwnd):
+                continue
+            if _is_zoomed():
+                # 最大化时四角是直角，没有角点可看，跳过
+                continue
+            x, y, w, h = _win_rect(hwnd)
+            if w < 200 or h < 200:
+                continue
+            tl = _screen_px(x + 2, y + 2)
+            if tl is None:
+                continue
+            mid1 = _screen_px(x + w // 2, y + h // 2)
+            mid2 = _screen_px(x + w // 4, y + h // 3)
+            mid3 = _screen_px(x + (w * 3) // 4, y + (h * 2) // 3)
+            out = _screen_px(x - 10, y + 2)
+            dead_paint = _flat(mid1) and _flat(mid2) and _flat(mid3)
+            lost_alpha = _flat(tl) and (
+                out is None or sum(abs(a - b) for a, b in zip(tl, out)) > 12)
+            if not (dead_paint or lost_alpha):
+                fails = 0
+                continue
+            fails += 1
+            if fails > 6:
+                continue
+            if dead_paint:
+                _nudge_webview(force=True)
+                time.sleep(0.4)
+            _alpha_repair('cycle')
+        except Exception:
+            pass
+
+
+def _heal_transparency(delay=0.4):
+    """把窗口恢复成"透 + 有画面"，过 delay 秒执行。
+
+    1.2.20/1.2.21 实测的两个独立故障，顺序不能反：
+    · 页面不再重绘 —— 整窗停在窗体底色上（浅灰 240）。用 1px 抖动把 WebView2
+      的合成层踢一下就能救回来。
+    · 透明合成丢了 —— 页面画得好好的，但本该透出去的区域退化成窗体浅灰，桌面
+      一点都透不出来（用户报的"透明背景没有了""背景发白"）。只能像 pywebview
+      初始化时那样把窗口 Hide 再 Show（_alpha_repair('cycle')）。
+    抖动本身会让透明合成再丢一次，所以必须"先抖动、后循环"：先抖动把画面救活，
+    再循环把透明救回来，两步都做完才是又透又有画面。
+    """
+    def _run():
+        try:
+            time.sleep(max(0.0, float(delay)))
+            _nudge_webview(force=True)
+            time.sleep(0.45)
+            _alpha_repair('cycle')
+        except Exception:
+            pass
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+        return True
+    except Exception:
+        return False
+
+
+
+def _apply_window_shape(hwnd=None, hard=False):
+    """已停用：探索过程保留下来，供以后再试。
+
+    用 SetWindowRgn 按页面半径切窗口形状确实能彻底消掉角上的浅色楔形，代价是
+    会把透明窗的合成吃掉——窗口变成一块不透明的浅灰（实测"透明背景没有了"）。
+    透明才是这个窗口的根本，所以形状这一层不再动，改由页面用普通元素
+    （#winVeil）来涂底色，让圆角裁剪真的生效。
+    """
+    return False
 
 
 def _region_shape(hwnd):
@@ -1098,6 +1208,68 @@ def _schedule_shape(delays=(0.10, 0.35, 0.9, 2.0)):
             time.sleep(d)
             try:
                 _apply_window_shape()
+            except Exception:
+                pass
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+        return True
+    except Exception:
+        return False
+
+
+_NUDGE = {'ts': 0.0}
+
+
+def _nudge_webview(force=False):
+    """把 WebView2 控件尺寸抖 1px，逼它重建合成。
+
+    最小化→还原之后 WebView2 常常不再出图，窗口停在窗体底色上——用户看到
+    的就是"最小化出来之后背景变白"。实测改一次控件尺寸能立刻把画面救回来，
+    且这个动作对页面是透明的（抖完马上复原）。
+
+    2 秒内只做一次：抖动本身会触发页面的 resize 事件，页面回头又会调
+    sync_window，不加节流会来回抖个不停。
+    """
+    now = time.time()
+    if not force and (now - _NUDGE['ts']) < 2.0:
+        return 'skip'
+    _NUDGE['ts'] = now
+    try:
+        import clr  # noqa: F401
+        from System import Action
+        from System.Drawing import Size
+
+        win, form, ctl = _alpha_targets()
+        if ctl is None:
+            return 'no ctl'
+        box = {}
+
+        def _do():
+            try:
+                s = ctl.Size
+                ctl.Size = Size(s.Width, max(1, s.Height - 1))
+                ctl.Size = s
+                ctl.Invalidate()
+                return 'ok %dx%d' % (s.Width, s.Height)
+            except Exception as e:
+                return 'ERR %r' % (e,)
+
+        ctl.BeginInvoke(Action(lambda: box.update(r=_do())))
+        time.sleep(0.45)
+        return box.get('r', 'timeout')
+    except Exception as e:
+        return 'ERR %r' % (e,)
+
+
+def _schedule_nudge(delays=(0.9, 2.0)):
+    """还原之后再补抖两次：还原动画没结束时抖的那一下可能落在合成就绪之前，
+    单次抖动会有时救不回来（实测 5 次里有 1 次残留半窗空白）。"""
+    def _run():
+        for d in delays:
+            time.sleep(d)
+            try:
+                _nudge_webview(force=True)
             except Exception:
                 pass
 

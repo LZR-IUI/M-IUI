@@ -2061,3 +2061,29 @@ body.glass-clear .player::before,
 body.btn-clear .player::before{
   border-radius:0 0 var(--win-r) var(--win-r)!important;
 }
+
+/* 1.2.20 修正：整窗那层半透明底色原来挂在 body 上，而 body 的背景会被提升到
+   "canvas" 上绘制——canvas 不受 border-radius 约束，所以圆角外面那圈永远会被
+   涂成方形。最小化还原后 WebView2 丢掉根元素裁剪时，这圈就变成一块浅色楔形
+   （用户说的"角上小尖角""背景变白"）。改成用一层普通元素来涂，元素自带的
+   圆角 + clip-path 才会真的生效，圆弧外面直接透出桌面。 */
+html, body{background:transparent!important}
+#winVeil{
+  position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background:rgba(11,10,15,var(--veil, var(--glass, .30)));
+  border-radius:var(--win-r);
+  clip-path:inset(0 round var(--win-r));
+}
+
+/* 圆角半径收到第一版的 18px（26px 那版在角上太占地方） */
+:root{ --win-r:18px }
+
+/* 四个圆角要干净，凡是铺到窗口边缘的层都得跟着裁：只给 body 裁是没用的
+   （body 的底色会跑到 canvas 上），而 #winVeil 之外还有底栏、颗粒层、边缘
+   发光这些元素各自画到边角，它们不裁就会在弧线外面留一小片自己的颜色
+   ——就是用户一直看到的"小尖角"。 */
+.titlebar, .grain, .player, body::after{
+  border-radius:var(--win-r);
+  clip-path:inset(0 round var(--win-r));
+}
+.player{ border-radius:0 0 var(--win-r) var(--win-r); overflow:hidden; }

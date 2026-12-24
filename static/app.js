@@ -1963,7 +1963,12 @@ function applyTp(v, persist) {
   // 文字暗光边：底纱越薄越强（压在白色窗口上也能读），底纱一厚就归零
   const halo = Math.max(0, Math.min(1, (0.56 - veil) / 0.50));
   document.documentElement.style.setProperty('--halo', String(halo.toFixed(3)));
-  document.body.style.backgroundColor = `rgba(11,10,15,${veil})`;
+  // 底纱改画在 #winVeil 上（普通元素，圆角 + clip-path 才真的生效）。
+  // body 自己必须保持透明，否则它的底色会被提升到 canvas 上画成方块，
+  // 四个圆角外面就会露一圈浅色楔形。
+  const _veilEl = document.getElementById('winVeil');
+  if (_veilEl) _veilEl.style.backgroundColor = `rgba(11,10,15,${veil})`;
+  else document.body.style.backgroundColor = `rgba(11,10,15,${veil})`;
   const lab = $('#tpTpVal');
   if (lab) lab.textContent = Math.round(v) + '%';
   if (persist) {
