@@ -104,13 +104,49 @@ def _win_rect(hwnd):
 class Bridge:
     """暴露给页面的窗口控制（无边框自绘标题栏用）"""
 
-    def refresh_round(self):
-        """页面尺寸变了就重新切一次窗口圆角（拖动改大小用，不动窗口尺寸）。"""
+    def fix_alpha(self):
+        """调试用：立刻把 WebView2 的背景复位成透明。"""
+        return _reassert_webview_transparent()
+
+    def alpha_probe(self):
+        """调试用：报告 WebView2 背景相关的真实状态。"""
+        return _alpha_probe()
+
+    def alpha_hard_fix(self):
+        """调试用：隐藏再显示，重建透明合成。"""
+        return _alpha_repair('cycle')
+
+    def test_region(self, r=26):
+        """调试用：按页面半径切窗口形状，并强制整窗重绘。"""
         try:
             hwnd = _hwnd_of(APP_NAME)
             if not hwnd:
-                return False
+                return 'no hwnd'
+            _apply_window_shape(hwnd)
+            _alpha_repair('soft')
+            return 'region %s' % r
+        except Exception as e:
+            return 'ERR %r' % (e,)
+
+    def clear_region(self):
+        """调试用：撤掉窗口区域，恢复方形窗口。"""
+        try:
+            hwnd = _hwnd_of(APP_NAME)
+            if not hwnd:
+                return 'no hwnd'
+            ctypes.windll.user32.SetWindowRgn(hwnd, 0, True)
             ctypes.windll.user32.InvalidateRect(hwnd, None, True)
+            return 'cleared'
+        except Exception as e:
+            return 'ERR %r' % (e,)
+
+    def refresh_round(self):
+        """页面尺寸变了就重新切一次窗口圆角（拖动改大小用，不动窗口尺寸）。"""
+        try:
+            hwnd = _main_form_hwnd()
+            if not hwnd:
+                return False
+            _apply_window_shape(hwnd)
             return True
         except Exception:
             return False
@@ -183,7 +219,7 @@ class Bridge:
                 pass
             else:
                 u.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004 | 0x0010)
-            # 最小化/还原有可能把 DWM 那套设置丢掉，补一遍
+            # 最小化/还原有可能把 DWM 那套设置和 WebView2 的透明背景丢掉，补一遍
             try:
                 _apply_backdrop(hwnd, GLASS_MAT, _glass_alpha())
             except Exception:
@@ -746,6 +782,15 @@ def _apply_shell_style():
         pass
 
     _apply_backdrop(hwnd, GLASS_MAT)
+    # 启动时就按页面圆角切一次窗口形状（理由见 _apply_window_shape），并起一个
+    # 轻量轮询，尺寸变化/区域被系统丢掉时自动补切。
+    _apply_window_shape(hwnd)
+    try:
+        if not globals().get('_SHAPE_WATCH_ON'):
+            globals()['_SHAPE_WATCH_ON'] = True
+            threading.Thread(target=_watch_window_shape, daemon=True).start()
+    except Exception:
+        pass
 
     # 主窗口绝不该压在其他程序上面：清掉可能被带上的置顶位
     try:
@@ -840,6 +885,227 @@ def _apply_backdrop(hwnd, mat='acrylic', alpha=77):
         pass
     _no_accent(hwnd)                                      # AccentState = 0
     return True
+
+def _alpha_targets():
+    """取到真实的对象链：Window → BrowserForm（WinForms 窗体）→ WebView2 控件。
+
+    注意：win.gui 拿到的是 pywebview 的 backend 模块，不是窗体实例，
+    之前那次修复就是卡在这里（ctl 永远取不到，函数直接返回 False）。
+    窗体实例在 BrowserView.instances[window.uid] 里。
+    """
+    import webview
+    from webview.platforms.winforms import BrowserView
+
+    wins = getattr(webview, 'windows', None) or []
+    win = wins[0] if wins else _main_win
+    form = None
+    if win is not None:
+        try:
+            form = BrowserView.instances.get(win.uid)
+        except Exception:
+            form = None
+    ctl = getattr(form, 'webview', None) if form is not None else None
+    return win, form, ctl
+
+
+def _main_form_hwnd():
+    """主窗口的真实句柄：优先用 pywebview 的窗体对象，退回到按标题找。"""
+    try:
+        win, form, ctl = _alpha_targets()
+        if form is not None:
+            return int(form.Handle.ToInt64())
+    except Exception:
+        pass
+    return _hwnd_of(APP_NAME)
+
+
+def _alpha_probe():
+    """报告透明相关的真实状态（必须在 UI 线程读，跨线程读控件属性会卡死进程）。"""
+    try:
+        import clr  # noqa: F401
+        from System import Action
+
+        win, form, ctl = _alpha_targets()
+        if form is None:
+            return 'no form'
+        box = {}
+
+        def _do():
+            out = []
+            try:
+                out.append('form=%s' % type(form).__name__)
+                out.append('formBg=%s' % form.BackColor.ToString())
+                out.append('opacity=%s' % form.Opacity)
+                if ctl is not None:
+                    out.append('ctl=%s' % type(ctl).__name__)
+                    out.append('bg=%s' % ctl.DefaultBackgroundColor.ToString())
+                    out.append('ctlBg=%s' % ctl.BackColor.ToString())
+                    out.append('vis=%s' % ctl.Visible)
+                    out.append('size=%dx%d' % (ctl.Width, ctl.Height))
+                    out.append('core=%s' % ('ok' if ctl.CoreWebView2 is not None else 'none'))
+            except Exception as e:
+                out.append('ERR %r' % (e,))
+            return ' | '.join(out)
+
+        form.BeginInvoke(Action(lambda: box.update(r=_do())))
+        time.sleep(0.9)
+        return box.get('r', 'timeout')
+    except Exception as e:
+        return 'ERR %r' % (e,)
+
+
+def _alpha_repair(mode='soft'):
+    """把 WebView2 的透明背景复位。
+
+    最小化→还原之后，WebView2 有几率把自己的 DefaultBackgroundColor 从
+    透明退回不透明的浅灰：整窗像罩了层雾，四个角圆弧外面还会露出一小片
+    浅灰楔形（用户说的"小尖角"）。soft = 重设颜色 + 重绘；
+    cycle = 隐藏再显示（pywebview 初始化时正是靠"先 Show 再 Hide"才让透明
+    生效的，所以这条路对丢失合成的情况最稳）。
+    """
+    try:
+        import clr  # noqa: F401
+        from System import Action
+        from System.Drawing import Color
+
+        win, form, ctl = _alpha_targets()
+        if form is None:
+            return 'no form'
+        box = {}
+
+        def _soft():
+            n = []
+            try:
+                if ctl is not None:
+                    n.append('old=%s' % ctl.DefaultBackgroundColor.ToString())
+                    ctl.DefaultBackgroundColor = Color.Transparent
+                    ctl.Invalidate()
+                    n.append('new=%s' % ctl.DefaultBackgroundColor.ToString())
+                form.Invalidate()
+            except Exception as e:
+                n.append('ERR %r' % (e,))
+            return n
+
+        def _cycle():
+            n = []
+            try:
+                form.Hide()
+                form.Show()
+                n.append('cycled')
+                if ctl is not None:
+                    ctl.DefaultBackgroundColor = Color.Transparent
+                    n.append('bg=tr')
+            except Exception as e:
+                n.append('ERR %r' % (e,))
+            return n
+
+        fn = _cycle if mode == 'cycle' else _soft
+        target = form
+        target.BeginInvoke(Action(lambda: box.update(r=fn())))
+        time.sleep(0.8)
+        return ' '.join(box.get('r') or ['timeout'])
+    except Exception as e:
+        return 'ERR %r' % (e,)
+
+
+def _reassert_webview_transparent(mode='soft'):
+    res = _alpha_repair(mode)
+    return not str(res).startswith(('no ', 'ERR', 'timeout'))
+
+
+
+def _apply_window_shape(hwnd=None, hard=False):
+    """按页面的 26px 圆角把窗口本身的形状切出来（SetWindowRgn）。
+
+    只靠页面 border-radius 裁圆角时，WebView2 重建合成（最小化→还原之后
+    一定会发生）会把根元素的圆角裁剪丢掉：页面于是把整块方形都涂上自己的
+    半透明底，圆弧外那圈本来该透出桌面的地方就变成一块浅色楔形——用户说的
+    "角上有小尖角""背景变白"都是这一个现象。切窗口形状以后，圆弧外面根本
+    没有窗口，也就不可能再露出来。
+
+    两个坑（1.2.20 实测踩到的）：
+    1. 切完必须让窗口连同子窗口一起重绘，否则 WebView2 不跟着刷，整窗变成
+       一块空白灰（就是"背景变白"的另一个版本）。
+    2. 不能每次都带 SWP_FRAMECHANGED：还原动画期间连着重算窗口框架，会把
+       WebView2 的渲染面搞死，页面就再也不画了。只有尺寸变化（hard=True）
+       才需要它。
+    """
+    try:
+        hwnd = hwnd or _main_form_hwnd()
+        if not hwnd:
+            return False
+        ok = _apply_round_region(hwnd, 26)
+        u = ctypes.windll.user32
+        if hard:
+            u.SetWindowPos(hwnd, 0, 0, 0, 0, 0,
+                           0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020)
+        u.InvalidateRect(hwnd, None, True)
+        try:
+            u.RedrawWindow(hwnd, None, None, 0x0001 | 0x0080 | 0x0100 | 0x0400)
+        except Exception:
+            pass
+        return ok
+    except Exception:
+        return False
+
+
+def _region_shape(hwnd):
+    """窗口当前区域类型：0=没有区域，1=简单区域，2=复杂区域，3=空区域。"""
+    try:
+        u = ctypes.windll.user32
+        g = ctypes.windll.gdi32
+        hdc = u.GetDC(hwnd)
+        rgn = g.CreateRectRgn(0, 0, 1, 1)
+        try:
+            t = u.GetWindowRgn(hwnd, rgn)
+        finally:
+            g.DeleteObject(rgn)
+            u.ReleaseDC(hwnd, hdc)
+        return int(t)
+    except Exception:
+        return 0
+
+
+def _watch_window_shape():
+    """盯着窗口矩形：尺寸变了或区域被系统丢掉，就重新切一次。
+
+    系统在最小化→还原、最大化、换显示器时都会把 SetWindowRgn 设的区域丢掉，
+    靠页面事件去补容易抢不过还原动画，这里用 250ms 轮询兜底（开销可忽略）。
+    """
+    last = None
+    while True:
+        time.sleep(0.25)
+        try:
+            hwnd = _hwnd_of(APP_NAME)
+            if not hwnd:
+                continue
+            x, y, w, h = _win_rect(hwnd)
+            if w <= 40 or h <= 40:
+                continue
+            sig = (x, y, w, h)
+            if sig != last or _region_shape(hwnd) == 0:
+                last = sig
+                _apply_window_shape(hwnd)
+        except Exception:
+            pass
+
+
+def _schedule_shape(delays=(0.10, 0.35, 0.9, 2.0)):
+    """最小化→还原时系统会把窗口区域（SetWindowRgn）丢掉，靠一次性调用抢不过
+    还原动画，这里在还原后的几个时间点各补一次。"""
+    def _run():
+        for d in delays:
+            time.sleep(d)
+            try:
+                _apply_window_shape()
+            except Exception:
+                pass
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+        return True
+    except Exception:
+        return False
 
 
 def _apply_round_region(hwnd, css_radius=26):
