@@ -59,7 +59,26 @@ _lyrics_win = None
 
 def _hwnd_of(title):
     import ctypes
-    return ctypes.windll.user32.FindWindowW(None, title)
+    hwnd = ctypes.windll.user32.FindWindowW(None, title)
+    if hwnd and ctypes.windll.user32.IsWindowVisible(hwnd):
+        return hwnd
+    # FindWindow 摸到副本/旧句柄时，改用可见窗口兜底
+    from ctypes import wintypes
+    u = ctypes.windll.user32
+    PROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    hits = []
+
+    def cb(h, _):
+        n = u.GetWindowTextLengthW(h)
+        if n:
+            buf = ctypes.create_unicode_buffer(n + 1)
+            u.GetWindowTextW(h, buf, n + 1)
+            if buf.value == title and u.IsWindowVisible(h):
+                hits.append(int(h))
+        return True
+
+    u.EnumWindows(PROC(cb), 0)
+    return hits[0] if hits else hwnd
 
 
 def _is_zoomed():
@@ -108,11 +127,22 @@ class Bridge:
             return False
 
     def close(self):
+        """关窗 = 退出进程。
+
+        以前只 destroy 窗口，pywebview 的消息循环有时不返回，进程和 5000 端口一起
+        留在后台，下次双击就被「已有实例」挡掉——表现就是「应用打不开」。
+        """
         try:
             if _main_win:
                 _main_win.destroy()
         except Exception:
             pass
+        try:
+            if _owns_server and _server is not None:
+                _server.shutdown()
+        except Exception:
+            pass
+        os._exit(0)
 
     def set_glass(self, material='acrylic', alpha=77):
         """设置窗口背板 + 玻璃浓度（即时生效，页面调一次就落下去）。"""
@@ -371,7 +401,7 @@ def _watch_lyrics_window(win):
                     g = json.loads(r.read().decode('utf-8'))
                 a = int(g.get('alpha', -1))
                 m = str(g.get('material') or '').strip().lower()
-                if m not in ('accent', 'mica', 'tabbed', 'none'):
+                if m not in ('acrylic', 'accent', 'mica', 'tabbed', 'none'):
                     m = GLASS_MAT
                 if 0 < a < 256:
                     hwnd = main_hwnd()
@@ -490,11 +520,15 @@ def _clamp_window(hwnd, w=1180, h=880):
 
 
 def focus_existing_window():
-    """已有实例在跑时，把它的窗口提到前台，而不是再开一个。"""
+    """已有实例在跑时，把它的窗口提到前台，而不是再开一个。
+
+    只认**可见**的主窗口：只剩后台进程、窗口早就没了的情况下硬顶着「已有实例」
+    返回 True，就会变成双击毫无反应。
+    """
     try:
         import ctypes
         u = ctypes.windll.user32
-        hwnd = u.FindWindowW(None, APP_NAME)
+        hwnd = _find_main_hwnd()
         if not hwnd:
             return False
         _clamp_window(hwnd)
@@ -506,13 +540,75 @@ def focus_existing_window():
     return False
 
 
+def _kill_stale_backend():
+    """端口有人监听但没有可见窗口 —— 上一次没退干净的残留，结束掉再重开。"""
+    import ctypes
+    import subprocess
+    try:
+        out = subprocess.run(['netstat', '-ano', '-p', 'TCP'],
+                             capture_output=True, text=True, timeout=8).stdout
+    except Exception:
+        return
+    pids = set()
+    for line in out.splitlines():
+        parts = line.split()
+        if len(parts) >= 5 and parts[0] == 'TCP' and parts[1].endswith(':%d' % PORT) \
+                and parts[3] == 'LISTENING':
+            try:
+                pids.add(int(parts[4]))
+            except Exception:
+                pass
+    for pid in pids:
+        if pid in (os.getpid(),):
+            continue
+        try:
+            subprocess.run(['taskkill', '/F', '/PID', str(pid)],
+                           capture_output=True, timeout=8)
+        except Exception:
+            pass
+    for _ in range(30):
+        if not port_open(HOST, PORT):
+            return
+        time.sleep(0.2)
+
+
+def _watch_main_window(win):
+    """看门狗：主窗口一旦消失，把进程一起收掉。
+
+    否则会留下「有进程、有端口、没窗口」的僵尸：下次双击被单实例逻辑挡掉，
+    用户看到的就是「应用打不开」。
+    """
+    time.sleep(2.5)
+    gone = 0
+    started = False
+    while True:
+        time.sleep(1.5)
+        try:
+            hwnd = _find_main_hwnd()
+        except Exception:
+            hwnd = 0
+        if hwnd:
+            started = True
+            gone = 0
+            continue
+        if started:
+            gone += 1
+            if gone >= 2:          # 连续两拍都没有可见窗口 = 真的关了
+                try:
+                    if _owns_server and _server is not None:
+                        _server.shutdown()
+                except Exception:
+                    pass
+                os._exit(0)
+
+
 def _apply_shell_style():
     """窗口创建后：挂图标 + 圆角 + Win11 深色/Acrylic 背景（透明模式下跳过 Acrylic）。"""
     import ctypes
     u = ctypes.windll.user32
     hwnd = 0
     for _ in range(60):
-        hwnd = u.FindWindowW(None, APP_NAME)
+        hwnd = main_hwnd()
         if hwnd:
             break
         time.sleep(0.1)
@@ -608,8 +704,14 @@ def _find_main_hwnd():
 
 
 def main_hwnd():
+    """主窗口句柄。
+
+    注意：pywebview 建透明窗时会额外留一个同名副本，FindWindowW 有时先摸到那个
+    副本（甚至是已经销毁的旧句柄），对着它做 ShowWindow/贴材质全都没反应。
+    所以优先走 EnumWindows 找**可见**的那个，再退回 FindWindowW。
+    """
     import ctypes
-    return ctypes.windll.user32.FindWindowW(None, APP_NAME) or _find_main_hwnd()
+    return _find_main_hwnd() or ctypes.windll.user32.FindWindowW(None, APP_NAME)
 
 
 def _apply_backdrop(hwnd, mat='accent', alpha=77):
@@ -749,9 +851,12 @@ def main():
     except Exception:
         pass
 
-    # 单实例：已有窗口 -> 聚焦后直接退出（不再起第二个后端）
-    if port_open(HOST, PORT) and focus_existing_window():
-        return 0
+    # 单实例：已有**可见窗口** -> 聚焦后直接退出（不再起第二个后端）
+    if port_open(HOST, PORT):
+        if focus_existing_window():
+            return 0
+        # 端口占着却没有窗口 = 上次的残留进程，清掉再开，否则双击永远没反应
+        _kill_stale_backend()
 
     if not start_backend():
         fatal('本地服务未能在 %s 上启动。\n请检查端口是否被占用，或查看 server.log。' % URL)
@@ -792,6 +897,8 @@ def main():
     )
     threading.Thread(target=_watch_lyrics_window, args=(_lyrics_win,), daemon=True,
                      name='lyrics-window').start()
+    threading.Thread(target=_watch_main_window, args=(_main_win,), daemon=True,
+                     name='main-window-guard').start()
     try:
         webview.start(
             func=_apply_shell_style,
@@ -817,3 +924,5 @@ if __name__ == '__main__':
     except Exception:
         fatal('启动异常：\n\n' + traceback.format_exc()[-1200:])
         os._exit(1)
+
+
