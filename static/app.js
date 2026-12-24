@@ -2653,8 +2653,7 @@ if ($('#updBtn')) {
   window.addEventListener('pageshow', function(){ schedule(150); });
 })();
 
-/* 拖动改窗口大小之后重新切窗口圆角区域（只切形状，不动尺寸，避免 resize 抖动） */
-(function bindRoundFollow(){
+/* 拖动改窗口大小之后重新切窗口圆角区域（只切形状，不动尺寸，避免 resize 抖动） */(function bindRoundFollow(){
   var t = null;
   window.addEventListener('resize', function(){
     clearTimeout(t);
@@ -2665,4 +2664,27 @@ if ($('#updBtn')) {
       }
     }, 220);
   });
+})();
+
+/* 首帧出来之后告诉宿主「页面起来了」。宿主在那之前不做任何透明度复位——那时
+   页面本来就还在加载，任何「透没透/画没画」的判断都会得到"不正常"，于是窗口
+   被搬来搬去，就是用户说的"每次打开之后应用都会在跳"。 */
+(function bindPageReady(){
+  var sent = false;
+  function ping(){
+    if (sent) return;
+    var api = window.pywebview && window.pywebview.api;
+    if (!api || typeof api.page_ready !== 'function') return;
+    sent = true;
+    try { api.page_ready(); } catch(e) {}
+  }
+  function afterPaint(){
+    requestAnimationFrame(function(){
+      requestAnimationFrame(function(){ setTimeout(ping, 60); });
+    });
+  }
+  if (document.readyState === 'complete') afterPaint();
+  else window.addEventListener('load', afterPaint);
+  window.addEventListener('pywebviewready', function(){ setTimeout(ping, 500); });
+  setTimeout(ping, 5000);   /* 兜底：别让宿主永远等 */
 })();

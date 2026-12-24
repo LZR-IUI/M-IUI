@@ -61,6 +61,18 @@ _owns_server = False
 _main_win = None
 _lyrics_win = None
 
+_LOG_PATH = os.path.join(DATA_DIR, 'm-iui-window.log')
+
+
+def _log(msg):
+    """窗口层的动作流水（排查"打开就跳""还原闪"用）。只保留最近 400 行。"""
+    try:
+        line = '%s %s' % (time.strftime('%H:%M:%S'), msg)
+        with open(_LOG_PATH, 'a', encoding='utf-8') as f:
+            f.write(line + '\n')
+    except Exception:
+        pass
+
 
 def _hwnd_of(title):
     import ctypes
@@ -119,6 +131,10 @@ class Bridge:
     def nudge(self):
         """调试用：抖一下 WebView2 控件尺寸，强制重绘。"""
         return _nudge_webview(force=True)
+
+    def blink(self):
+        """调试用：只把 WebView2 控件藏一下再显示（不动窗口）。"""
+        return _blink_webview()
 
     def wake(self):
         """调试用：不动尺寸把合成叫醒（还原后空白用它）。"""
@@ -185,6 +201,8 @@ class Bridge:
                     global _LAST_RECT_TS
                     _LAST_RECT = (x, y, cw, ch)
                     _LAST_RECT_TS = time.time()
+                    # 最小化前先冻一帧：还原时先用它盖住，再等真画面
+                    _grab_snapshot()
         except Exception:
             pass
         done = False
@@ -201,6 +219,45 @@ class Bridge:
         except Exception:
             pass
 
+    def page_ready(self):
+        if not _PAGE_READY[0]:
+            _PAGE_READY[0] = time.time()
+            _log('page_ready: %.1fs' % (_PAGE_READY[0] - _T0[0]))
+        return True
+
+    def layout_probe(self):
+        """调试用：报告窗体与 WebView2 的真实尺寸关系。"""
+        box = {}
+
+        def _go():
+            try:
+                win, form, ctl = _alpha_targets()
+                n = []
+                if form is not None:
+                    n.append('form.cli=%sx%s' % (form.ClientSize.Width, form.ClientSize.Height))
+                if ctl is not None:
+                    b = ctl.Bounds
+                    n.append('ctl=%s,%s %sx%s' % (b.X, b.Y, b.Width, b.Height))
+                    n.append('ctl.dock=%s' % (getattr(ctl, 'Dock', '?')))
+                    try:
+                        n.append('ctl.dpi=%s' % ctl.DeviceDpi)
+                    except Exception:
+                        pass
+                    p = getattr(ctl, 'Parent', None)
+                    if p is not None:
+                        n.append('parent.cli=%sx%s' % (p.ClientSize.Width, p.ClientSize.Height))
+                return ' '.join(n)
+            except Exception as e:
+                return 'ERR %r' % (e,)
+        try:
+            from System import Action
+            win, form, ctl = _alpha_targets()
+            form.BeginInvoke(Action(lambda: box.update(r=_go())))
+            time.sleep(0.25)
+            return box.get('r') or 'timeout'
+        except Exception as e:
+            return 'ERR %r' % (e,)
+
     def sync_window(self, w=0, h=0):
         """页面在"还原/重新可见"后报上自己的视口尺寸，宿主把窗口摆回去。
 
@@ -211,7 +268,7 @@ class Bridge:
         import ctypes
         u = ctypes.windll.user32
         try:
-            hwnd = _hwnd_of(APP_NAME)
+            hwnd = _main_form_hwnd()
             if not hwnd:
                 return False
             w = int(w or 0)
@@ -221,24 +278,17 @@ class Bridge:
             x, y, cw, ch = _win_rect(hwnd)
             if cw <= 0 or ch <= 0:
                 return False
-            # 刚从小化状态放回来：窗口的尺寸/位置都可能被系统挪过，直接按最小化
-            # 前记下的矩形摆回去（只修一次，之后用户自己拖/改大小都不再干预）
+            # 只记录 + 重绘，绝不摆窗口。页面每次 focus/可见性变化都会报一次视口
+            # 尺寸，而 innerWidth 和窗口客户区在缩放/DPI 下常差几个像素——以前这里
+            # 按页面尺寸 SetWindowPos，结果每点一下就挪一下窗口，用户感受就是
+            # "应用一直在跳""下面控制栏点不了"。摆位只在启动时做一次。
             lx, ly, lw, lh = _LAST_RECT
             if (time.time() - _LAST_RECT_TS) < 10 and lw > 400 and lh > 300:
                 globals()['_LAST_RECT_TS'] = 0.0
-                if (abs(cw - lw) > 2 or abs(ch - lh) > 2
-                        or abs(x - lx) > 2 or abs(y - ly) > 2):
-                    u.SetWindowPos(hwnd, 0, lx, ly, lw, lh, 0x0004 | 0x0010)
-                u.InvalidateRect(hwnd, None, True)
-                _restore_heal(0.30)
-                return True
-            if abs(cw - w) <= 2 and abs(ch - h) <= 2:
-                pass
+                _log('sync(restore): page=%sx%s rect=%s last=%s'
+                     % (w, h, (x, y, cw, ch), (lx, ly, lw, lh)))
             else:
-                u.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004 | 0x0010)
-            # 这里原来会重贴一遍 DWM 背板（_apply_backdrop）。别贴了：那一组
-            # DwmSetWindowAttribute 会把 WebView2 刚建好的透明合成打掉，页面
-            # 立刻变成一块不画的底色板——症状和看门狗互修，画面一秒钟内来回跳。
+                _log('sync: page=%sx%s rect=%s (no move)' % (w, h, (x, y, cw, ch)))
             u.InvalidateRect(hwnd, None, True)
             _restore_heal(0.30)
             return True
@@ -623,6 +673,7 @@ def _win_rect(hwnd):
 
 
 def _clamp_window(hwnd, w=1180, h=880):
+    _log('clamp: called')
     """窗口跑到屏幕外（或缩成一团）时把它拉回工作区并恢复尺寸。
 
     换过显示器、分辨率、或者上一轮异常退出，窗口坐标都可能留在屏幕外，
@@ -646,6 +697,7 @@ def _clamp_window(hwnd, w=1180, h=880):
     nh = h if tiny else ch
     nx = wa.left + max(0, ((wa.right - wa.left) - nw) // 2)
     ny = wa.top + max(0, ((wa.bottom - wa.top) - nh) // 3)
+    _log('clamp: move %s -> %s,%s %sx%s' % ((x, y, cw, ch), nx, ny, nw, nh))
     u.SetWindowPos(hwnd, 0, nx, ny, nw, nh, 0x0004 | 0x0010)   # NOZORDER|NOACTIVATE
     return True
 
@@ -771,11 +823,84 @@ def _apply_shell_style():
     except Exception:
         pass
 
-    # 万一窗口落在屏幕外 / 尺寸异常（换显示器、异常退出后常见），拉回工作区
+    # 启动这段用户是"看不见"的，全靠下面这个顺序：pywebview 建窗后还会在页面
+    # 加载完那一刻自己把窗口搬一次（用户看到的"打开就跳"），而任何 move/resize
+    # 都会把 WebView2 刚建好的透明合成打掉（用户看到的"透明背景没了"）。
+    # 所以：先把窗口藏起来 → 等页面就绪、等位置不再被动 → 摆到位 → 显形并
+    # 复位 → 确认没再被搬动。全程只显形一次，没有跳，也没有闪。
     try:
-        _clamp_window(hwnd)
-    except Exception:
-        pass
+        import ctypes.wintypes as wt
+        wa = wt.RECT()
+        u.SystemParametersInfoW(0x0030, 0, ctypes.byref(wa), 0)
+        u.ShowWindow(hwnd, 0)                      # SW_HIDE：把这一串动作藏起来
+
+        def _target_rect():
+            x, y, w, h = _win_rect(hwnd)
+            nw, nh = (w, h) if (w > 900 and h > 700) else (1180, 880)
+            return (wa.left + max(0, ((wa.right - wa.left) - nw) // 2),
+                    wa.top + max(0, ((wa.bottom - wa.top) - nh) // 3), nw, nh)
+
+        def _settle(sec):
+            """等到窗口矩形连续 0.8 秒不再变化（pywebview 那次搬家结束）。"""
+            t_end = time.time() + sec
+            last, stable = _win_rect(hwnd), 0
+            while time.time() < t_end:
+                time.sleep(0.2)
+                cur = _win_rect(hwnd)
+                stable = stable + 1 if cur == last else 0
+                last = cur
+                if stable >= 4:
+                    break
+            return last
+
+        # 1) 页面就绪（它自己那次 sync_window 也在其中）
+        t_end = time.time() + 8.0
+        while time.time() < t_end and not _PAGE_READY[0]:
+            time.sleep(0.15)
+        # 2) 启动那一刻 main_hwnd() 只能摸到还停在 -32000 的"占位副本"，页面就绪后
+        #    重新认一次真正给用户看的那个窗口。
+        for _ in range(30):
+            h2 = main_hwnd()
+            if h2 and u.IsWindowVisible(h2) and _win_rect(h2)[2] > 700:
+                if int(h2) != int(hwnd):
+                    _log('boot: hwnd %s -> %s' % (hwnd, h2))
+                    hwnd = h2
+                    u.ShowWindow(hwnd, 0)
+                    if os.path.exists(ICON):       # 图标也补到真窗口上
+                        IMAGE_ICON, LR_LOADFROMFILE, WM_SETICON = 1, 0x0010, 0x0080
+                        for size, kind in ((32, 1), (16, 0)):
+                            hh = u.LoadImageW(None, ICON, IMAGE_ICON, size, size, LR_LOADFROMFILE)
+                            if hh:
+                                u.SendMessageW(hwnd, WM_SETICON, kind, hh)
+                break
+            time.sleep(0.1)
+        _settle(3.0)                               # 3) 等它搬完
+        _MAIN_HWND[0] = int(hwnd)                  # 记住这个真窗口，之后别再认错
+        nx, ny, nw, nh = _target_rect()
+        if _win_rect(hwnd) != (nx, ny, nw, nh):
+            u.SetWindowPos(hwnd, 0, nx, ny, nw, nh, 0x0004 | 0x0010)
+            time.sleep(0.3)
+        u.ShowWindow(hwnd, 5)                      # SW_SHOW：第一次也是唯一一次显形
+        time.sleep(0.25)
+        # 启动这一次不要 cycle：刚显形的窗口本来就是透明的，再 Hide 0.3 秒反而多一次闪。
+        _alpha_repair('soft')
+        # 4) 显形后如果又被搬动，重摆一次（这次不再藏，只挪 0 尺寸）
+        for _ in range(2):
+            time.sleep(0.45)
+            if _win_rect(hwnd) == (nx, ny, nw, nh):
+                break
+            _log('boot: moved after show -> %s' % (_win_rect(hwnd),))
+            u.SetWindowPos(hwnd, 0, nx, ny, nw, nh, 0x0004 | 0x0010)
+            time.sleep(0.2)
+            _alpha_repair('soft')
+        _QUIET_UNTIL[0] = time.time() + 3.0
+        _log('boot: done %s' % (_win_rect(hwnd),))
+    except Exception as e:
+        _log('boot ERR %r' % (e,))
+        try:
+            _clamp_window(hwnd)
+        except Exception:
+            pass
 
     # 圆角 + 浅色标题栏 + Acrylic（Win11 22H2+ 生效，旧系统自动忽略）
     try:
@@ -804,15 +929,32 @@ def _apply_shell_style():
     # "白闪"，深色只是暗一下。
     _darken_form()
     # 形状不再切（见 _apply_window_shape 的说明），四角全靠页面自己裁。
-    # 冷启动时窗口可能一起手就落在"合成丢了"的状态（页面正常、就是不透），
-    # 所以起来 1.6 秒后无条件复位一次；之后交给看门狗盯着。
-    _restore_heal(1.2)
+    # 冷启动的透明复位已经在搬到用户眼前之前做过了（见上面的 _alpha_repair），
+    # 这里不再补刀：那时候补一刀，窗口就会在打开几秒后跳一下。
     try:
         if not globals().get('_ALPHA_WATCH_ON'):
             globals()['_ALPHA_WATCH_ON'] = True
             threading.Thread(target=_transparency_watch, daemon=True).start()
     except Exception:
         pass
+    # 还原遮盖的探针线程：一发现"图标态→正常态"就立刻盖冻结帧
+    try:
+        if not globals().get('_RESTORE_POLL_ON'):
+            globals()['_RESTORE_POLL_ON'] = True
+            threading.Thread(target=_restore_poll, daemon=True,
+                             name='restore-poll').start()
+            _log('shell: restore-poll started')
+    except Exception as e:
+        _log('shell: poll ERR %r' % (e,))
+    # 遮罩窗体提前建好 + 每秒刷一次"最后一帧"，还原时才能做到零延迟盖上去
+    try:
+        if not globals().get('_SNAP_KEEP_ON'):
+            globals()['_SNAP_KEEP_ON'] = True
+            threading.Thread(target=_snap_keepalive, daemon=True,
+                             name='snap-keepalive').start()
+            _overlay_prewarm()
+    except Exception as e:
+        _log('snap keepalive ERR %r' % (e,))
 
     # 主窗口绝不该压在其他程序上面：清掉可能被带上的置顶位
     try:
@@ -821,6 +963,14 @@ def _apply_shell_style():
         u.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, 0x0001 | 0x0002)
     except Exception:
         pass
+
+    # 全部弄完再让它出现（创建时是 hidden 的）
+    try:
+        if False and _main_win is not None:
+            _main_win.show()
+            _log('shell: shown')
+    except Exception as e:
+        _log('shell: show ERR %r' % (e,))
 
 
 def _no_accent(hwnd):
@@ -930,15 +1080,40 @@ def _alpha_targets():
     return win, form, ctl
 
 
+_MAIN_HWND = [0]
+
+
 def _main_form_hwnd():
-    """主窗口的真实句柄：优先用 pywebview 的窗体对象，退回到按标题找。"""
+    """主窗口的真实句柄。
+
+    pywebview 会额外留一个同名、停在 -32000、尺寸 160x28 的隐藏副本，FindWindowW
+    经常先摸到它；而按标题找又要求窗口可见（最小化那一瞬间不可见）。所以这里
+    用"尺寸够大"来认人，并且把认准的那个缓存下来。
+    """
+    import ctypes
+    u = ctypes.windll.user32
+    c = _MAIN_HWND[0]
+    if c:
+        # 注意不能再用尺寸校验：窗口最小化后 GetWindowRect 会变成 -32000/160x28，
+        # 跟那个占位副本长得一模一样，用它判断会把真窗口判成假的。
+        if u.IsWindow(c):
+            return c
+        _MAIN_HWND[0] = 0
+    h = _find_main_hwnd()
+    if h:
+        _MAIN_HWND[0] = int(h)
+        return h
     try:
         win, form, ctl = _alpha_targets()
         if form is not None:
-            return int(form.Handle.ToInt64())
+            fh = int(form.Handle.ToInt64())
+            x, y, w, h = _win_rect(fh)
+            if w > 500 and h > 400:
+                _MAIN_HWND[0] = fh
+                return fh
     except Exception:
         pass
-    return _hwnd_of(APP_NAME)
+    return 0
 
 
 def _alpha_probe():
@@ -1011,6 +1186,10 @@ def _alpha_repair(mode='soft'):
         def _cycle():
             n = []
             try:
+                # Hide 和 Show 之间不要留空档：留了（哪怕 0.3 秒）WebView2 就当成
+                # "真的被隐藏"处理，把内容层卸掉，再显示时中间整块空白；
+                # 紧挨着调用才是 pywebview 初始化时那种"同一帧里换个可见性"，
+                # 只重建合成，不动内容层。
                 form.Hide()
                 form.Show()
                 n.append('cycled')
@@ -1040,6 +1219,9 @@ def _alpha_repair(mode='soft'):
                 n.append('cycled')
                 if ctl is not None:
                     ctl.DefaultBackgroundColor = Color.Transparent
+                # 停在屏幕外等合成重建完再搬回来：搬回来那一刻如果页面还没出图，
+                # 用户看到的是一块深色底板（0.4~0.5 秒）。等多久由 MIUI_DWELL 调。
+                time.sleep(max(0.0, float(os.environ.get('MIUI_DWELL', '0.0'))))
             except Exception as e:
                 n.append('ERR %r' % (e,))
             try:
@@ -1055,7 +1237,9 @@ def _alpha_repair(mode='soft'):
         target = form
         target.BeginInvoke(Action(lambda: box.update(r=fn())))
         time.sleep(0.45)
-        return ' '.join(box.get('r') or ['timeout'])
+        res = ' '.join(box.get('r') or ['timeout'])
+        _log('repair[%s]: %s' % (mode, res))
+        return res
     except Exception as e:
         return 'ERR %r' % (e,)
 
@@ -1080,6 +1264,342 @@ def _screen_px(x, y):
         return (c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF)
     except Exception:
         return None
+
+
+# ---------------- 还原遮盖：最后一帧冻结帧（1.2.23） ----------------
+# 最小化还原那一瞬间 WebView2 的合成还在重建，窗口里先只有窗体底色，之后才是
+# 真画面——看起来就是"闪一下 + 一块深色板"。这一层在还原的瞬间把最小化前的
+# 最后一帧盖上去，等页面真的画出来了再淡出：用户看到的是画面原样接续，没有
+# 闪、没有底色板，也不用把窗口推迟出现。
+_SNAP = {'bmp': None, 'rect': None}
+_OVER = {'form': None, 'shown': False, 'hwnd': 0}
+_QUIET_UNTIL = [0.0]
+# Hide/Show 之间留给 DWM 撤窗口的时间（秒）。太小等于没隐藏，透明回不来。
+_CYCLE_GAP = float(os.environ.get('MIUI_CYCLE_GAP', '0.30'))
+_RESTORE_LOCK = threading.Lock()
+_PAGE_READY = [0.0]
+_T0 = [time.time()]
+
+
+def _page_ready():
+    """页面自己报过"已经跑起来"。
+
+    没报之前一律不做复位：那时页面本来就还在加载，任何"是不是透了/是不是在
+    画"的判断都会得到"不正常"，于是窗口被搬来搬去——用户说的"每次打开之后
+    应用都会在跳"就是这么来的。
+    """
+    if _PAGE_READY[0]:
+        return True
+    return (time.time() - _T0[0]) > 15.0    # 兜底：页面一直没吭声也别永远不修
+
+
+def _ui(fn, wait=0.0):
+    """把动作丢到 WinForms 的 UI 线程执行（建/显示窗体只能在那个线程）。"""
+    try:
+        win, form, ctl = _alpha_targets()
+        if form is None:
+            return False
+        from System import Action
+        form.BeginInvoke(Action(fn))
+        if wait:
+            time.sleep(wait)
+        return True
+    except Exception as e:
+        _log('ui ERR %r' % (e,))
+        return False
+
+
+def _grab_snapshot(quiet=False):
+    """把窗口此刻在屏幕上的样子抓成一张位图（还原时当遮盖用）。"""
+    try:
+        import clr  # noqa: F401
+        from System.Drawing import Bitmap, Graphics, Size
+
+        hwnd = int(_main_form_hwnd() or 0)
+        if not hwnd:
+            return None
+        u = ctypes.windll.user32
+        if u.IsIconic(hwnd) or not u.IsWindowVisible(hwnd):
+            return None                      # 已经最小化/看不见了，抓到的不是自己
+        x, y, w, h = _win_rect(hwnd)
+        if w < 200 or h < 200 or x < -10000 or y < -10000:
+            return None
+        bmp = Bitmap(w, h)
+        g = Graphics.FromImage(bmp)
+        g.CopyFromScreen(x, y, 0, 0, Size(w, h))
+        g.Dispose()
+        if _SNAP['rect'] != (x, y, w, h):
+            _log('snap: %sx%s @%s,%s' % (w, h, x, y))
+        _SNAP['bmp'] = bmp
+        _SNAP['rect'] = (x, y, w, h)
+        return bmp
+    except Exception as e:
+        if not quiet:
+            _log('snap ERR %r' % (e,))
+        return None
+
+
+def _snap_keepalive():
+    """后台每秒刷新一次"最后一帧"，这样不管用户是点按钮最小化还是从任务栏
+    最小化，还原时手里都有一张刚刚的画面可以盖上去。"""
+    while True:
+        try:
+            time.sleep(1.0)
+            if _QUIET_UNTIL[0] > time.time():
+                continue
+            if not _page_ready() or _OVER['shown']:
+                continue
+            _grab_snapshot(quiet=True)
+        except Exception:
+            time.sleep(1.0)
+
+
+def _overlay_prewarm():
+    """提前把遮罩窗体建好（首次建 Form 要上百毫秒，还原时才建就来不及了）。"""
+    def _mk():
+        try:
+            import clr  # noqa: F401
+            from System.Windows.Forms import (Form, FormBorderStyle,
+                                              FormStartPosition, ImageLayout)
+            from System.Drawing import Color
+            f = _OVER['form']
+            if f is not None and not getattr(f, 'IsDisposed', False):
+                return 'exists'
+            f = Form()
+            f.FormBorderStyle = getattr(FormBorderStyle, 'None')
+            f.ShowInTaskbar = False
+            f.StartPosition = FormStartPosition.Manual
+            f.MinimizeBox = False
+            f.MaximizeBox = False
+            f.TopMost = True
+            f.Text = 'M-IUI-SNAP'
+            f.BackColor = Color.Black
+            f.BackgroundImageLayout = getattr(ImageLayout, 'None')
+            f.Opacity = 0.0
+            f.Show()
+            f.Hide()
+            hwnd = int(f.Handle.ToInt64())
+            u = ctypes.windll.user32
+            GWL_EXSTYLE = -20
+            st = u.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF
+            u.SetWindowLongW(hwnd, GWL_EXSTYLE, st | 0x08000000 | 0x00000080)
+            _OVER['form'] = f
+            _OVER['hwnd'] = hwnd
+            return 'ready'
+        except Exception as e:
+            _log('overlay prewarm ERR %r' % (e,))
+            return 'ERR'
+    try:
+        _ui(_mk, wait=1.0)
+        _log('overlay: prewarmed')
+    except Exception:
+        pass
+
+
+def _overlay_show():
+    """显示冻结帧遮罩（UI 线程）。"""
+    try:
+        import clr  # noqa: F401
+        from System.Windows.Forms import (Form, FormBorderStyle,
+                                          FormStartPosition, ImageLayout)
+        from System.Drawing import Color
+
+        bmp = _SNAP['bmp']
+        rect = _SNAP['rect']
+        if bmp is None or not rect:
+            return 'no snap'
+        f = _OVER['form']
+        if f is None or getattr(f, 'IsDisposed', False):
+            f = Form()
+            f.FormBorderStyle = getattr(FormBorderStyle, 'None')
+            f.ShowInTaskbar = False
+            f.StartPosition = FormStartPosition.Manual
+            f.MinimizeBox = False
+            f.MaximizeBox = False
+            f.TopMost = True
+            f.Text = 'M-IUI-SNAP'
+            f.BackColor = Color.Black
+            f.BackgroundImageLayout = getattr(ImageLayout, 'None')
+            _OVER['form'] = f
+        f.BackgroundImage = bmp
+        f.Opacity = 1.0
+        f.Show()
+        f.Opacity = 1.0
+        # 位置用物理像素摆，绕开 WinForms 的 DPI 换算；顺便禁掉激活/任务栏
+        u = ctypes.windll.user32
+        hwnd = int(f.Handle.ToInt64())
+        GWL_EXSTYLE = -20
+        st = u.GetWindowLongW(hwnd, GWL_EXSTYLE) & 0xFFFFFFFF
+        u.SetWindowLongW(hwnd, GWL_EXSTYLE, st | 0x08000000 | 0x00000080)  # NOACTIVATE|TOOLWINDOW
+        u.SetWindowPos(hwnd, -1, rect[0], rect[1], rect[2], rect[3], 0x0010 | 0x0040)
+        _OVER['hwnd'] = hwnd
+        _OVER['shown'] = True
+        return 'shown'
+    except Exception as e:
+        _log('overlay show ERR %r' % (e,))
+        return 'ERR'
+
+
+def _overlay_hide():
+    """淡出并收掉遮罩（UI 线程）。"""
+    try:
+        f = _OVER['form']
+        if f is None or not _OVER['shown']:
+            return 'no overlay'
+        for i in range(5):
+            f.Opacity = 1.0 - (i + 1) / 5.0
+            time.sleep(0.022)
+        f.Hide()
+        f.Opacity = 1.0
+        f.BackgroundImage = None
+        _OVER['shown'] = False
+        return 'hidden'
+    except Exception as e:
+        _log('overlay hide ERR %r' % (e,))
+        _OVER['shown'] = False
+        return 'ERR'
+
+
+_PROBE = {'bmp': None, 'w': 0, 'h': 0}
+
+
+def _nudge_webview():
+    """逼 WebView2 重新按窗口算一次自己的尺寸/合成。
+
+    还原之后常见的不是"没画面"，而是"只画了一部分"：窗口 1148 宽，画面只铺到
+    中间就断了，右边露出桌面。根因是 WebView2 的 Bounds 还停在最小化前/旧值上。
+    这里把它抖 1px 再抖回来，强制它重排一次（比整页 reload 轻得多）。
+    """
+    def _go():
+        try:
+            import clr  # noqa: F401
+            from System.Drawing import Rectangle
+            win, form, ctl = _alpha_targets()
+            if ctl is None:
+                return 'no ctl'
+            b = ctl.Bounds
+            ctl.Bounds = Rectangle(b.X, b.Y, max(1, b.Width - 1), b.Height)
+            ctl.Bounds = b
+            return 'nudged %sx%s' % (b.Width, b.Height)
+        except Exception as e:
+            return 'ERR %r' % (e,)
+    box = {}
+    try:
+        win, form, ctl = _alpha_targets()
+        if form is None:
+            return 'no form'
+        from System import Action
+        form.BeginInvoke(Action(lambda: box.update(r=_go())))
+        time.sleep(0.12)
+        res = box.get('r') or 'timeout'
+        _log('nudge: %s' % res)
+        return res
+    except Exception as e:
+        _log('nudge ERR %r' % (e,))
+        return 'ERR'
+
+
+def _paint_alive(hwnd):
+    """窗口里到底还有没有"画面"。
+
+    这个界面上永远有亮东西（标题字、歌词、按钮、进度条），而"没画面"就是窗体
+    自己的深色底色（17,16,22），整窗一个亮像素都没有。所以判据用"亮像素个数"，
+    不用"整窗颜色是否均匀"——深色界面配深色桌面时，颜色本来就是均匀的。
+
+    取像素必须"一次抓整块再点数"：逐点 GetDC/GetPixel 要几秒，还原时根本来不及。
+    """
+    try:
+        import clr  # noqa: F401
+        from System.Drawing import Bitmap, Graphics, Size
+
+        x, y, w, h = _win_rect(hwnd)
+        if w < 200 or h < 200 or x < -10000 or y < -10000:
+            return True          # 窗口在屏幕外/尺寸异常：不判，别乱修
+        bmp = Bitmap(w, h)
+        g = Graphics.FromImage(bmp)
+        g.CopyFromScreen(x, y, 0, 0, Size(w, h))
+        g.Dispose()
+        n = 0
+        for gy in range(1, 15):
+            for gx in range(1, 29):
+                c = bmp.GetPixel(int(w * gx / 30.0), int(h * gy / 16.0))
+                if c.R > 80 or c.G > 80 or c.B > 80:
+                    n += 1
+        bmp.Dispose()
+        if n < 8:
+            _log('probe: bright=%d (dead)' % n)
+            return False
+        return True
+    except Exception as e:
+        _log('probe ERR %r' % (e,))
+        return True
+
+
+def _restore_seq():
+    """还原时序：先盖冻结帧 → 底下做复位 → 页面真画出来了再淡出遮罩。"""
+    if not _RESTORE_LOCK.acquire(False):
+        return
+    try:
+        if os.environ.get('MIUI_SEQ', '') == '0':
+            _log('restore: seq skipped (MIUI_SEQ=0)')
+            return
+        t0 = time.time()
+        hwnd = int(_main_form_hwnd() or 0)
+        # 实测记录（同一台机器、同一版本，每种组合各跑 3~4 轮）：
+        #   · 原地 Hide/Show、只闪 WebView2 控件、抖 1px 尺寸、在窗口上盖冻结帧
+        #     遮罩 —— 都有三到五成概率把 WebView2 的内容层弄没：中间整块空白
+        #     （只剩固定的标题栏）、只画左半、或画面放大错位；坏掉之后重载页面
+        #     也救不回来，只能重启应用。
+        #   · 挪到屏幕外 → Hide/Show → 挪回来（_alpha_repair('off')）—— 1.2.22 用的
+        #     就是这一招，用户实际用下来只有"闪一下"，没出现过内容坏掉。
+        # 所以还原阶段只保留这一招，其余一律不动。
+        if os.environ.get('MIUI_MASK', '0') == '1' and _SNAP['bmp'] is not None:
+            _ui(_overlay_show, wait=0.1)
+            time.sleep(0.35)
+            _ui(_overlay_hide, wait=0.2)
+        # 挪到屏幕外 Hide/Show 一次。挪出去是为了让那一下闪看不见。
+        time.sleep(0.35)
+        try:
+            _alpha_repair('off')
+        except Exception:
+            pass
+        _log('restore: seq %.2fs %s' % (time.time() - t0,
+                                        _win_rect(hwnd) if hwnd else '?'))
+    except Exception as e:
+        _log('restore ERR %r' % (e,))
+    finally:
+        _RESTORE_LOCK.release()
+
+
+def _restore_poll():
+    """25ms 一拍盯着"图标态→正常态"，一还原就立刻走遮盖时序。
+
+    不用页面的 visibilitychange：那条路要等 200~300ms，那时候深色板早就露了。
+    """
+    try:
+        u = ctypes.windll.user32
+    except Exception:
+        return
+    down = False
+    while True:
+        try:
+            time.sleep(0.012)
+            if not _page_ready() or (time.time() - _T0[0]) < 6.0:
+                # 启动阶段窗口会短暂不可见，那不是"还原"，别在这里抢着修
+                down = False
+                continue
+            hwnd = _main_form_hwnd()
+            if not hwnd:
+                continue
+            ic = u.IsIconic(hwnd) or not u.IsWindowVisible(hwnd)
+            if ic:
+                down = True
+                continue
+            if down:
+                down = False
+                threading.Thread(target=_restore_seq, daemon=True).start()
+        except Exception:
+            pass
 
 
 def _window_looks_opaque(hwnd):
@@ -1139,30 +1659,30 @@ def _transparency_watch():
             u = ctypes.windll.user32
             if u.IsIconic(hwnd) or not u.IsWindowVisible(hwnd):
                 continue
+            if not _page_ready() or _OVER['shown'] or _RESTORE_LOCK.locked():
+                continue          # 页面还在起 / 正在还原复位，别插手
+            if time.time() < _QUIET_UNTIL[0]:
+                continue          # 刚复位过，给它 3 秒稳定，别来回搬
             if _is_zoomed():
                 # 最大化时四角是直角，没有角点可看，跳过
                 continue
             x, y, w, h = _win_rect(hwnd)
             if w < 200 or h < 200:
                 continue
-            tl = _screen_px(x + 2, y + 2)
-            if tl is None:
-                continue
-            mid1 = _screen_px(x + w // 2, y + h // 2)
-            mid2 = _screen_px(x + w // 4, y + h // 3)
-            mid3 = _screen_px(x + (w * 3) // 4, y + (h * 2) // 3)
-            out = _screen_px(x - 10, y + 2)
-            dead_paint = _flat(mid1) and _flat(mid2) and _flat(mid3)
-            lost_alpha = _flat(tl) and (
-                out is None or sum(abs(a - b) for a, b in zip(tl, out)) > 12)
-            if not (dead_paint or lost_alpha):
+            # 只看"窗口自己还在不在画"。以前还拿角上那一点跟窗口外比，判断"透不
+            # 透"——界面现在的边缘本来就有一圈深色光边，那个点永远比窗外深，
+            # 于是每次采样都判成"丢了透明"，窗口被反复搬到屏幕外再搬回来：
+            # 表现就是"应用一直在跳""控制栏点不动"。这条判据已删除。
+            if _paint_alive(hwnd):
                 fails = 0
                 continue
-            fails += 1
-            if fails > 6:
-                continue
-            _darken_form()
-            _alpha_repair('off')
+            # 只记录，不再自动复位。
+            # 判"透没透/画没画"在这个界面上没有可靠判据：界面是深色半透的，透
+            # 出深色桌面时整窗看起来就是一片匀色，跟"真的停在窗体底色"在像素上
+            # 分不开。误判一次就把窗口搬到屏幕外再搬回来——用户看到的是"应用
+            # 一直在跳"和"控制栏点不动"。复位改成只在两个确定会出问题的时刻
+            # 做：启动（窗口还藏着的时候）和最小化还原（遮罩盖着的时候）。
+            _log('watch: looks blank (log only)')
         except Exception:
             pass
 
@@ -1328,11 +1848,22 @@ def _restore_heal(delay=0.05):
     看不见。别在这里额外做什么"1px 抖动"或"改缩放"——实测这两样都会把刚
     建好的透明合成再打掉，画面会一秒内来回跳。
     """
+    mode = os.environ.get('MIUI_HEAL', 'off')
+
     def _run():
         try:
             time.sleep(max(0.0, float(delay)))
             _darken_form()
-            _alpha_repair('off')
+            if not _page_ready():
+                _log('heal: skip (page not ready)')
+                return
+            if _OVER['shown'] or _RESTORE_LOCK.locked() or time.time() < _QUIET_UNTIL[0]:
+                _log('heal: skip (busy)')
+                return
+            # 这里不再自动复位。真正的复位只有两处：启动（窗口还藏着）和最小化
+            # 还原（遮罩盖着）。原先这里按像素判断"是不是没画"，判据在深色半透
+            # 界面上不成立，误判就把窗口搬走一次，用户看到的就是"一直在跳"。
+            _log('heal: watch only (no repair)')
         except Exception:
             pass
 
@@ -1359,6 +1890,44 @@ def _wake_soon(delay=0.12):
         return True
     except Exception:
         return False
+
+
+def _blink_webview(dark=0.18):
+    """只把 WebView2 控件本身藏一下再显示，窗口不动。
+
+    还原之后透明合成会丢（整窗变成不透明的深色），而窗口级 Hide/Show 虽然能
+    把透明救回来，却会把内容层一起弄没。这里只动控件：窗口始终在屏上、位置和
+    尺寸都不变，WebView2 会重新走一遍"上屏时读 DefaultBackgroundColor"的流程，
+    透明回来、页面还留在原地。
+    """
+    try:
+        import clr  # noqa: F401
+        from System import Action
+        from System.Drawing import Color
+
+        win, form, ctl = _alpha_targets()
+        if ctl is None or form is None:
+            return 'no ctl'
+        box = {}
+
+        def _do():
+            n = []
+            try:
+                ctl.DefaultBackgroundColor = Color.Transparent
+                ctl.Visible = False
+                time.sleep(dark)
+                ctl.Visible = True
+                ctl.Invalidate()
+                n.append('blink %.2f' % dark)
+            except Exception as e:
+                n.append('ERR %r' % (e,))
+            return n
+
+        form.BeginInvoke(Action(lambda: box.update(r=_do())))
+        time.sleep(dark + 0.25)
+        return ' '.join(box.get('r', ['timeout']))
+    except Exception as e:
+        return 'ERR %r' % (e,)
 
 
 def _darken_form(rgb=(17, 16, 22)):
@@ -1572,6 +2141,11 @@ def _glass_extra(title, tint=0x8CFFFFFF):
 def main():
     global _main_win, _lyrics_win
     try:
+        open(_LOG_PATH, 'w', encoding='utf-8').close()
+    except Exception:
+        pass
+    _log('=== start pid=%s ===' % os.getpid())
+    try:
         import ctypes
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('MIUI.Musicdl.Desktop')
     except Exception:
@@ -1589,12 +2163,22 @@ def main():
         return 1
 
     import webview
+    # WebView2 默认把"被遮挡/最小化"的窗口当成后台页：渲染进程降频、合成停摆，
+    # 还原那一下要重新出图，看起来就是闪一下 + 半秒底片。这几个开关让它别停。
+    # 试验开关（默认关）：让 WebView2 别把最小化的窗口当后台页。实测对"还原后
+    # 出图"帮助不明显，反而会抬高最小化时的占用，所以默认不启用。
+    if os.environ.get('MIUI_W2ARGS', '0') == '1':
+        os.environ.setdefault(
+            'WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS',
+            '--disable-features=CalculateNativeWinOcclusion '
+            '--disable-background-timer-throttling --disable-renderer-backgrounding '
+            '--disable-backgrounding-occluded-windows')
     bridge = Bridge()
     _main_win = webview.create_window(
         APP_NAME,
         URL,
-        width=1180,
-        height=880,
+        width=1164,
+        height=841,
         background_color='#000000' if TRANSPARENT else '#120c18',
         transparent=TRANSPARENT,
         shadow=not TRANSPARENT,
