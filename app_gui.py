@@ -727,8 +727,11 @@ def _apply_backdrop(hwnd, mat='acrylic', alpha=77):
 
     模糊用 AccentPolicy（ACCENT_ENABLE_ACRYLICBLURBEHIND），这是 Win 上唯一能
     模糊"窗口背后那层实时画面"的接口；底色（GradientColor）走深色，由
-    「底色浓度」滑块的 alpha 控制深浅。DWM 的系统背板一律关掉，两层同开只会
-    互相打架（发灰/发黑）。
+    「窗口透明度」滑块换算出的 alpha 控制深浅。DWM 的系统背板一律关掉，两层
+    同开只会互相打架（发灰/发黑）。
+
+    alpha 很小（透明度拉满）时改用 ACCENT_ENABLE_BLURBEHIND：只模糊、不染色，
+    否则 Windows 会把 alpha=0 的 Acrylic 当成"关掉"，整窗变黑。
 
     mat 参数只为兼容旧调用保留，传什么都不再有分支。
     """
@@ -743,6 +746,9 @@ def _apply_backdrop(hwnd, mat='acrylic', alpha=77):
         # 系统背板置 None，避免和 AccentPolicy 叠成两层
         ctypes.windll.dwmapi.DwmSetWindowAttribute(
             hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)
+        # 注意：不能用 ACCENT_ENABLE_BLURBEHIND(3)，在这套分层窗口上会整窗变黑；
+        # 透明度拉满时把染色压到最低（alpha=8，约 3%），模糊仍然保留。
+        a = max(8, a)
         # 深色底：0xAABBGGRR → RGB(20,18,26) 近墨色
         _acrylic(hwnd, (a << 24) | 0x001A1214)
         return True
@@ -750,8 +756,8 @@ def _apply_backdrop(hwnd, mat='acrylic', alpha=77):
         return False
 
 
-def _acrylic(hwnd, tint=0x8CFFFFFF):
-    """系统级 Acrylic 模糊：只有这个 API 才能真正模糊窗口背后的桌面。"""
+def _acrylic(hwnd, tint=0x8CFFFFFF, state=4):
+    """系统级模糊：state=4 是 Acrylic（模糊 + 染色），state=3 是只模糊不染色。"""
     import ctypes
     try:
         class ACCENTPOLICY(ctypes.Structure):
@@ -763,7 +769,7 @@ def _acrylic(hwnd, tint=0x8CFFFFFF):
                         ('SizeOfData', ctypes.c_size_t)]
 
         accent = ACCENTPOLICY()
-        accent.AccentState = 4          # ACCENT_ENABLE_ACRYLICBLURBEHIND
+        accent.AccentState = int(state)  # 4=ACRYLICBLURBEHIND  3=BLURBEHIND
         accent.AccentFlags = 2
         accent.GradientColor = tint     # AABBGGRR
         data = WINCOMPATTRDATA(19, ctypes.cast(ctypes.byref(accent), ctypes.c_void_p),

@@ -750,11 +750,8 @@ body[data-view="search"] .home-view{display:none}
   -webkit-backdrop-filter:blur(var(--gb,30px)) saturate(185%);
   overflow:hidden;
 }
-/* 顶部一道极淡的高光，玻璃厚度感 */
-.player::before{
-  content:'';position:absolute;left:0;right:0;top:0;height:46%;pointer-events:none;
-  background:linear-gradient(180deg,rgba(255,255,255,.42),transparent);
-}
+/* 顶部高光已去掉：深色玻璃条上那层白纱看着像"一层白雾"，不要 */
+.player::before{content:none!important}
 .player[data-empty="true"] .np-center,.player[data-empty="true"] .np-right{opacity:.5;pointer-events:none}
 
 .np-meta{display:flex;align-items:center;gap:13px;min-width:0}
@@ -1238,18 +1235,15 @@ body.glass-clear .brand > *{position:relative;z-index:1}
 body.glass-clear .brand{background-color:rgba(255,255,255,.30)}
 body.glass-clear .brand-text h1{background:linear-gradient(100deg,#1d1524,#3c2438 45%,#7d2c50);-webkit-background-clip:text;background-clip:text}
 
-/* 播放条上缓缓扫过的镜面高光：液态玻璃的"流动"感 */
+/* 播放条上那道"一直在跑"的白色扫光已去掉 */
 @keyframes lqSweep{
   0%  {transform:translateX(-55%) rotate(7deg);opacity:0}
-  14% {opacity:.85}
-  62% {opacity:.85}
   100%{transform:translateX(150%) rotate(7deg);opacity:0}
 }
 body.glass-clear .player::before{
-  content:'';position:absolute;top:-70%;left:0;width:34%;height:240%;pointer-events:none;z-index:0;
-  background:linear-gradient(100deg,rgba(255,255,255,0) 0%,rgba(255,255,255,.42) 46%,rgba(255,255,255,0) 100%);
-  filter:blur(7px);
-  animation:lqSweep 9.5s cubic-bezier(.45,0,.55,1) infinite;
+  content:none!important;
+  animation:none!important;
+  background:none!important;
 }
 body.glass-clear .brand-text p{color:rgba(42,32,52,.82);text-shadow:0 1px 0 rgba(255,255,255,.65)}
 /* 玻璃模式下后面是原图，歌词靠一层白色柔光把字托住 */
@@ -1602,56 +1596,36 @@ body.glass-clear.bg-dark .vol:hover .vol-fill{background:rgba(255,255,255,.95)!i
 /* 3) 所有白片弹层 / 输入框一并改深色玻璃，字走中性白                  */
 /* ================================================================== */
 
-/* ---- 1) 整窗底色：深色纱 ---- */
+/* ---- 1) 整窗底色：深色纱交给系统 Acrylic 染色 ---- */
+/* --veil 默认 0：页面自身不再上色，否则页面深色 + 系统染色两层叠在一起，
+   后面会被压成一片黑，透明度滑块也就失灵了。 */
 body{
-  background-color:rgba(11,10,15,var(--glass));
+  background-color:rgba(11,10,15,var(--veil,0));
   color:var(--text);
 }
 #bgLayer{
   background-image:linear-gradient(rgba(11,10,15,var(--glass)),rgba(11,10,15,var(--glass))),var(--bg-src);
 }
-/* 极光压成冷调，暗底上只留一层很淡的层次，不能把底冲白 */
+/* 极光压成冷调，暗底上只留一层很淡的层次（别跟着底纱一起变亮，
+   否则会把深色底冲白、把透明度滑块的效果抵掉） */
 body::before{
   background:
     radial-gradient(38% 32% at 16% 10%, rgba(120,150,255,.10), transparent 62%),
     radial-gradient(34% 30% at 84% 6%,  rgba(150,120,255,.10), transparent 64%),
     radial-gradient(44% 40% at 74% 82%, rgba(90,190,255,.09), transparent 66%),
     radial-gradient(36% 34% at 10% 86%, rgba(160,140,255,.08), transparent 66%);
-  opacity:calc(.20 + var(--glass) * 1.4);
+  opacity:.22;
 }
-/* 玻璃边：暗底上只用极淡的一圈亮边，别压出黑框 */
+/* 玻璃边：一圈很淡的亮边，同样不随底纱变强 */
 body::after{
-  box-shadow:inset 0 0 0 1px rgba(255,255,255,calc(.05 + var(--glass) * .22)),
-             inset 0 1px 0 rgba(255,255,255,calc(.06 + var(--glass) * .30)),
-             inset 0 0 26px rgba(255,255,255,calc(var(--glass) * .06));
-  background:linear-gradient(180deg,rgba(255,255,255,calc(.01 + var(--glass) * .10)),transparent 14%);
-  opacity:calc(.45 + var(--glass) * .55);
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.10),
+             inset 0 1px 0 rgba(255,255,255,.12);
+  background:none;
+  opacity:.9;
 }
 
-/* ---- 2) 玻璃扭曲层 ---- */
-#lgWarp{
-  position:fixed;inset:-14%;z-index:0;pointer-events:none;
-  opacity:.85;
-  mix-blend-mode:overlay;
-  background-image:
-    radial-gradient(40% 30% at 10% 8%, rgba(255,255,255,.55), rgba(255,255,255,0) 66%),
-    radial-gradient(34% 26% at 92% 12%, rgba(255,255,255,.45), rgba(255,255,255,0) 68%),
-    radial-gradient(44% 32% at 84% 88%, rgba(255,255,255,.50), rgba(255,255,255,0) 70%),
-    repeating-linear-gradient(100deg, rgba(255,255,255,.11) 0 2px, rgba(255,255,255,0) 2px 84px),
-    repeating-linear-gradient(16deg, rgba(255,255,255,.06) 0 1px, rgba(255,255,255,0) 1px 64px);
-  filter:url(#lgWarpF) blur(3.5px) saturate(1.15);
-  transform:scale(1.04);
-  animation:lgWarpDrift 24s ease-in-out infinite alternate;
-}
-@keyframes lgWarpDrift{
-  0%  {transform:scale(1.04) translate3d(0,0,0)}
-  50% {transform:scale(1.07) translate3d(-1.2%,.9%,0)}
-  100%{transform:scale(1.05) translate3d(1.1%,-1%,0)}
-}
-/* 供不支持 SVG 位移的环境兜底：扭曲层至少是一层柔光 */
-@media (prefers-reduced-motion: reduce){
-  #lgWarp{animation:none}
-}
+/* ---- 2) 玻璃扭曲层：1.2.10 已移除白色波纹，这里只留一句兜底 ---- */
+#lgWarp{display:none!important}
 
 /* ---- 3) 白片弹层 → 深色玻璃 ---- */
 body.bg-dark .theme-pop,

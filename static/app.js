@@ -1934,43 +1934,43 @@ document.addEventListener('input', (e) => {
   } catch (err) { /* ignore */ }
 });
 
-/* 玻璃浓度：0=完全透明，100=接近纯白玻璃 */
-function loadGlass() {
-  let saved = 30;
+/* 窗口透明度：0=几乎全黑（看得清楚）  100=几乎全透（后面什么都看到）
+   它控制的是深色底纱有多厚：page 底纱与系统 Acrylic 染色共用同一个值。 */
+const TP_KEY = 'miui_tp';
+function loadTp() {
+  let saved = 70;                       // 默认 70% 透明 = 30% 深色底纱
   try {
-    const v = localStorage.getItem('miui_glass');
+    const v = localStorage.getItem(TP_KEY);
     if (v !== null && v !== '') saved = Number(v);
-  } catch (e) { saved = 30; }
+  } catch (e) { saved = 70; }
   try {
-    const q = new URLSearchParams(location.search).get('glass');
+    const q = new URLSearchParams(location.search).get('tp');
     if (q !== null && q !== '') saved = Number(q);
   } catch (e) { /* ignore */ }
-  if (!Number.isFinite(saved)) saved = 30;
-  applyGlass(saved, false);
-  const s = $('#tpGlass');
+  if (!Number.isFinite(saved)) saved = 70;
+  applyTp(saved, false);
+  const s = $('#tpTp');
   if (s) s.value = String(Math.round(saved));
 }
-function applyGlass(v, persist) {
+function applyTp(v, persist) {
   v = Math.max(0, Math.min(100, v));
-  const a = v / 100;
+  const veil = (100 - v) / 100 * 0.92;   // 页面深色底纱的厚度（0 ~ 0.92）
   glassAlphaPct = v;
-  // 双保险：CSS 变量 + body 内联背景，任一条链路生效都能看到变化
-  document.documentElement.style.setProperty('--glass', String(a));
-  document.body.style.backgroundColor = `rgba(11,10,15,${a})`;
-  const lab = $('#tpGlassVal');
+  document.documentElement.style.setProperty('--glass', String(veil));
+  document.body.style.backgroundColor = `rgba(11,10,15,${veil})`;
+  const lab = $('#tpTpVal');
   if (lab) lab.textContent = Math.round(v) + '%';
   if (persist) {
-    try { localStorage.setItem('miui_glass', String(Math.round(v))); } catch (e) { /* ignore */ }
+    try { localStorage.setItem(TP_KEY, String(Math.round(v))); } catch (e) { /* ignore */ }
   }
-  const alpha = Math.max(6, Math.round(v * 2.55));
-  // 浓度同时喂给外壳（Acrylic 的 alpha），页面底纱和系统磨砂一起变
-  pushGlassBackdrop(alpha);
-  // 底纱厚度变了，"眼睛看到的底"也跟着变，重算一次深浅字
-  try { bgToneUrl = null; detectBgTone(bgState.url || ''); } catch (e) { /* bgState 尚未初始化 */ }
+  // 系统那层只负责"模糊"，染色固定压到很薄：实测它的染色在透明分层窗口上
+  // 几乎不变灰（拉满也还是黑的），真正的深浅只能靠页面这层底纱。
+  pushGlassBackdrop(40);
+  try { detectBgTone(''); } catch (e) { /* ignore */ }
 }
 // 事件委托，避免控件因时序问题没绑上
 document.addEventListener('input', (e) => {
-  if (e.target && e.target.id === 'tpGlass') applyGlass(Number(e.target.value), true);
+  if (e.target && e.target.id === 'tpTp') applyTp(Number(e.target.value), true);
 });
 
 /* ------------------------------------------------------------------ */
@@ -2221,7 +2221,7 @@ loadSources();
 loadFavorites().then(autoPlayFavorites);
 loadPlaylists();
 loadTheme();
-loadGlass();
+loadTp();
 
 /* ---------- 无边框窗口：拖四边四角缩放 ---------- */
 (function () {
