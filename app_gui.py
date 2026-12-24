@@ -120,6 +120,18 @@ class Bridge:
         """调试用：抖一下 WebView2 控件尺寸，强制重绘。"""
         return _nudge_webview(force=True)
 
+    def wake(self):
+        """调试用：不动尺寸把合成叫醒（还原后空白用它）。"""
+        return _wake_webview()
+
+    def offcycle(self):
+        """调试用：屏幕外隐藏/显示，重建透明合成。"""
+        return _alpha_repair('off')
+
+    def dark_form(self):
+        """调试用：把窗体自己那层底色换成深色。"""
+        return _darken_form()
+
     def test_region(self, r=26):
         """调试用：按页面半径切窗口形状，并强制整窗重绘。"""
         try:
@@ -218,17 +230,17 @@ class Bridge:
                         or abs(x - lx) > 2 or abs(y - ly) > 2):
                     u.SetWindowPos(hwnd, 0, lx, ly, lw, lh, 0x0004 | 0x0010)
                 u.InvalidateRect(hwnd, None, True)
+                _restore_heal(0.30)
                 return True
             if abs(cw - w) <= 2 and abs(ch - h) <= 2:
                 pass
             else:
                 u.SetWindowPos(hwnd, 0, x, y, w, h, 0x0004 | 0x0010)
-            # 最小化/还原有可能把 DWM 那套设置丢掉，补一遍
-            try:
-                _apply_backdrop(hwnd, GLASS_MAT, _glass_alpha())
-            except Exception:
-                pass
+            # 这里原来会重贴一遍 DWM 背板（_apply_backdrop）。别贴了：那一组
+            # DwmSetWindowAttribute 会把 WebView2 刚建好的透明合成打掉，页面
+            # 立刻变成一块不画的底色板——症状和看门狗互修，画面一秒钟内来回跳。
             u.InvalidateRect(hwnd, None, True)
+            _restore_heal(0.30)
             return True
         except Exception:
             return False
@@ -788,10 +800,13 @@ def _apply_shell_style():
         pass
 
     _apply_backdrop(hwnd, GLASS_MAT)
+    # 窗体自己的底色换成深色：透不过来的那一两帧露出来的就是它，浅灰会看成
+    # "白闪"，深色只是暗一下。
+    _darken_form()
     # 形状不再切（见 _apply_window_shape 的说明），四角全靠页面自己裁。
     # 冷启动时窗口可能一起手就落在"合成丢了"的状态（页面正常、就是不透），
     # 所以起来 1.6 秒后无条件复位一次；之后交给看门狗盯着。
-    _heal_transparency(1.6)
+    _restore_heal(1.2)
     try:
         if not globals().get('_ALPHA_WATCH_ON'):
             globals()['_ALPHA_WATCH_ON'] = True
@@ -1006,10 +1021,40 @@ def _alpha_repair(mode='soft'):
                 n.append('ERR %r' % (e,))
             return n
 
-        fn = _cycle if mode == 'cycle' else _soft
+        def _cycle_off():
+            """先挪到屏幕外再隐藏/显示，用户看不到那一下闪。"""
+            n = []
+            hwnd = 0
+            l = t = w = h = 0
+            try:
+                hwnd = int(_main_form_hwnd() or form.Handle.ToInt64())
+                u = ctypes.windll.user32
+                l, t, w, h = _win_rect(hwnd)
+                u.SetWindowPos(hwnd, 0, -30000, t, w, h, 0x0004 | 0x0010)
+                n.append('off')
+            except Exception as e:
+                n.append('off ERR %r' % (e,))
+            try:
+                form.Hide()
+                form.Show()
+                n.append('cycled')
+                if ctl is not None:
+                    ctl.DefaultBackgroundColor = Color.Transparent
+            except Exception as e:
+                n.append('ERR %r' % (e,))
+            try:
+                if hwnd and w:
+                    ctypes.windll.user32.SetWindowPos(
+                        hwnd, 0, l, t, w, h, 0x0004 | 0x0010)
+                    n.append('back')
+            except Exception as e:
+                n.append('back ERR %r' % (e,))
+            return n
+
+        fn = {'cycle': _cycle, 'off': _cycle_off}.get(mode, _soft)
         target = form
         target.BeginInvoke(Action(lambda: box.update(r=fn())))
-        time.sleep(0.8)
+        time.sleep(0.45)
         return ' '.join(box.get('r') or ['timeout'])
     except Exception as e:
         return 'ERR %r' % (e,)
@@ -1077,8 +1122,13 @@ def _transparency_watch():
     fails = 0
 
     def _flat(c):
-        return (c is not None and abs(c[0] - 240) <= 4
-                and abs(c[1] - 240) <= 4 and abs(c[2] - 240) <= 4)
+        """是不是窗体自己那层底色（"页面没画"或"不透"时露出来的就是这个）。"""
+        if c is None:
+            return False
+        for base in ((17, 16, 22), (240, 240, 240)):
+            if all(abs(a - b) <= 4 for a, b in zip(c, base)):
+                return True
+        return False
 
     while True:
         try:
@@ -1111,10 +1161,8 @@ def _transparency_watch():
             fails += 1
             if fails > 6:
                 continue
-            if dead_paint:
-                _nudge_webview(force=True)
-                time.sleep(0.4)
-            _alpha_repair('cycle')
+            _darken_form()
+            _alpha_repair('off')
         except Exception:
             pass
 
@@ -1219,6 +1267,129 @@ def _schedule_shape(delays=(0.10, 0.35, 0.9, 2.0)):
 
 
 _NUDGE = {'ts': 0.0}
+
+
+def _wake_webview():
+    """不动窗口尺寸，只把 WebView2 的合成叫醒。
+
+    还原之后那段空白(~0.9 秒)是因为 WebView2 的合成停了：窗口还在，控件也在，
+    就是不出图，于是露出窗体底色。之前靠"抖 1px 尺寸"能救，但那一下会顺带
+    把透明合成踢掉，得再补一次隐藏/显示——一隐一现就是一整块白闪。
+
+    这里换成不动尺寸的三招：告诉控件父窗口位置变了、把缩放轻轻拨一下、重绘。
+    都不改窗口几何，所以不会把透明合成弄丢。
+    """
+    try:
+        import clr  # noqa: F401
+        from System import Action
+
+        win, form, ctl = _alpha_targets()
+        if ctl is None:
+            return 'no ctl'
+        box = {}
+
+        def _do():
+            n = []
+            try:
+                core = getattr(ctl, 'CoreWebView2Controller', None)
+                if core is not None and hasattr(core, 'NotifyParentWindowPositionChanged'):
+                    core.NotifyParentWindowPositionChanged()
+                    n.append('pos')
+            except Exception as e:
+                n.append('pos ERR %r' % (e,))
+            try:
+                z = float(ctl.ZoomFactor)
+                ctl.ZoomFactor = z * 1.0008
+                ctl.ZoomFactor = z
+                n.append('zoom')
+            except Exception as e:
+                n.append('zoom ERR %r' % (e,))
+            try:
+                ctl.Invalidate()
+                n.append('inv')
+            except Exception:
+                pass
+            return ' '.join(n) or 'none'
+
+        ctl.BeginInvoke(Action(lambda: box.update(r=_do())))
+        time.sleep(0.35)
+        return box.get('r', 'timeout')
+    except Exception as e:
+        return 'ERR %r' % (e,)
+
+
+def _restore_heal(delay=0.05):
+    """还原（或首次显示）之后的修复。
+
+    还原那一瞬间 WebView2 的合成会停掉，整窗露出窗体底色压在桌面上——这就是
+    用户说的"背景闪一下"（底色浅灰时整窗一白，现在底色压成深色了）。
+    实测唯一稳、且不会二次伤害的做法只有一招：把窗口挪到屏幕外，Hide/Show
+    一次，再挪回来（`_alpha_repair('off')`）。挪到屏幕外是为了让那一下闪
+    看不见。别在这里额外做什么"1px 抖动"或"改缩放"——实测这两样都会把刚
+    建好的透明合成再打掉，画面会一秒内来回跳。
+    """
+    def _run():
+        try:
+            time.sleep(max(0.0, float(delay)))
+            _darken_form()
+            _alpha_repair('off')
+        except Exception:
+            pass
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+        return True
+    except Exception:
+        return False
+
+
+def _wake_soon(delay=0.12):
+    """还原后尽快把合成叫醒（不等看门狗的那 1.5 秒）。"""
+    def _run():
+        try:
+            time.sleep(max(0.0, float(delay)))
+            _wake_webview()
+            time.sleep(0.35)
+            _wake_webview()
+        except Exception:
+            pass
+
+    try:
+        threading.Thread(target=_run, daemon=True).start()
+        return True
+    except Exception:
+        return False
+
+
+def _darken_form(rgb=(17, 16, 22)):
+    """把窗体自己的底色从系统默认的浅灰(240)换成深色。
+
+    窗口透不过来的那一两帧，露出来的就是这个颜色。浅灰一露就是"整窗白闪"，
+    换成跟界面同色系的深色，就算材质还没上来，看着也只是暗了一下。
+    """
+    try:
+        import clr  # noqa: F401
+        from System import Action
+        from System.Drawing import Color
+
+        win, form, ctl = _alpha_targets()
+        if form is None:
+            return 'no form'
+        box = {}
+
+        def _do():
+            try:
+                form.BackColor = Color.FromArgb(rgb[0], rgb[1], rgb[2])
+                form.Invalidate()
+                return 'bg=%s' % form.BackColor.ToString()
+            except Exception as e:
+                return 'ERR %r' % (e,)
+
+        form.BeginInvoke(Action(lambda: box.update(r=_do())))
+        time.sleep(0.06)
+        return box.get('r', 'timeout')
+    except Exception as e:
+        return 'ERR %r' % (e,)
 
 
 def _nudge_webview(force=False):
