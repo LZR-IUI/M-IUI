@@ -1348,23 +1348,23 @@ body.glass-clear .t-btn.play{
 /* ================================================================== */
 body.btn-clear{
   --btn-ink:#171320;                       /* 亮壁纸：黑字 */
-  --btn-face-a:rgba(255,255,255,.60);      /* 玻璃片顶面 */
-  --btn-face-b:rgba(255,255,255,.34);      /* 玻璃片底面 */
-  --btn-edge:rgba(255,255,255,.80);        /* 玻璃边缘 */
+  --btn-face-a:rgba(255,255,255,.74);      /* 玻璃片顶面 */
+  --btn-face-b:rgba(255,255,255,.50);      /* 玻璃片底面 */
+  --btn-edge:rgba(255,255,255,.95);        /* 玻璃边缘 */
   --btn-glow-in:color-mix(in srgb,var(--btn-glow,#fff) 58%,transparent);
 }
 body.bg-dark.btn-clear{
   --btn-ink:#ffffff;                       /* 暗壁纸：白字 */
-  --btn-face-a:rgba(16,12,22,.52);         /* 玻璃片改"烟熏"：压暗一点，白字才立得住 */
-  --btn-face-b:rgba(16,12,22,.24);
-  --btn-edge:rgba(255,255,255,.54);
+  --btn-face-a:rgba(10,8,16,.66);          /* 玻璃片改"烟熏"：压暗，白字才立得住 */
+  --btn-face-b:rgba(10,8,16,.40);
+  --btn-edge:rgba(255,255,255,.66);
 }
 /* 白底弹层里的按键：玻璃片要压得实、边缘走灰线，否则在白面板上没有边界 */
 body.btn-clear :is(.theme-pop,.queue-pop,.lyrics-panel,.dl-drawer,.quit-card,.search){
   --btn-ink:#171320;
-  --btn-face-a:rgba(255,255,255,.99);
-  --btn-face-b:rgba(226,221,236,.95);
-  --btn-edge:rgba(50,34,76,.30);
+  --btn-face-a:#ffffff;
+  --btn-face-b:rgba(222,217,233,.98);
+  --btn-edge:rgba(48,32,74,.34);
 }
 
 /* 玻璃按键本体 */
@@ -1374,20 +1374,20 @@ body.btn-clear :is(.tb-btn,.rail-btn,.rail-item,.src-btn,.back-btn,.tp-mini,.tp-
   background:linear-gradient(180deg,var(--btn-face-a),var(--btn-face-b))!important;
   border:1px solid var(--btn-edge)!important;
   color:var(--btn-ink)!important;
-  -webkit-backdrop-filter:blur(14px) saturate(1.7)!important;
-  backdrop-filter:blur(14px) saturate(1.7)!important;
+  -webkit-backdrop-filter:blur(16px) saturate(1.8)!important;
+  backdrop-filter:blur(16px) saturate(1.8)!important;
   box-shadow:
-    inset 0 1px 0 rgba(255,255,255,.86),
-    inset 0 -1px 1px rgba(40,26,64,.14),
-    0 2px 4px rgba(18,12,30,.14),
-    0 8px 20px rgba(18,12,30,.14)!important;
-  text-shadow:0 0 1px var(--btn-glow,#fff),0 0 5px var(--btn-glow-in);
+    inset 0 1px 0 rgba(255,255,255,.94),
+    inset 0 -1px 1px rgba(32,20,52,.20),
+    0 2px 3px rgba(12,8,22,.20),
+    0 10px 24px rgba(12,8,22,.18)!important;
+  text-shadow:0 0 1px var(--btn-glow,#fff),0 0 3px var(--btn-glow-in);
 }
 /* 图标同样只描一圈光边，不填色 */
 body.btn-clear :is(.tb-btn,.rail-btn,.rail-item,.src-btn,.back-btn,.tp-mini,.tp-reset,
 .np-q-btn,.np-fav-btn,.np-lyric-btn,.more-btn,.fav-btn,.dl-tool,.t-btn,.sync-off,
 .fav-newfolder,.search button,.r-act button,.fav-play,.fav-del,.fav-move,.qp-close) svg{
-  filter:drop-shadow(0 0 1px var(--btn-glow,#fff)) drop-shadow(0 0 3px var(--btn-glow-in));
+  filter:drop-shadow(0 0 1px var(--btn-glow,#fff)) drop-shadow(0 0 2px var(--btn-glow-in));
 }
 /* 悬停：只提亮边缘与光晕，不加色块 */
 body.btn-clear :is(.tb-btn,.rail-btn,.rail-item,.src-btn,.back-btn,.tp-mini,.tp-reset,
@@ -1539,3 +1539,58 @@ body.bg-dark:not(.glass-clear) .player{
 
 
 
+
+/* ================================================================== */
+/* 统一黑白：开关 / 滑块 / 进度 / 徽标 / 焦点环  一律不用主题色          */
+/* ================================================================== */
+
+/* 开关：轨道走中性灰，开启态是墨色，滑块恒白 */
+.tp-check i{background:rgba(24,18,34,.22)!important;box-shadow:inset 0 0 0 1px rgba(24,18,34,.16)!important}
+.tp-check input:checked + i{background:#241f2e!important}
+.tp-check i::after{background:#fff!important;box-shadow:0 1px 3px rgba(20,14,30,.40)!important}
+
+/* 滑块：轨道从左到右由浅灰到深灰，拇指白底灰边 */
+.tp-glass input[type=range]::-webkit-slider-runnable-track{
+  background:linear-gradient(90deg,rgba(24,18,34,.20),rgba(24,18,34,.62))!important;
+  box-shadow:inset 0 0 0 1px rgba(24,18,34,.18)!important;
+}
+.tp-glass input[type=range]::-webkit-slider-thumb{
+  background:#fff!important;border:1px solid rgba(24,18,34,.45)!important;
+  box-shadow:0 2px 6px rgba(20,14,30,.30)!important;
+}
+
+/* 进度条：透明玻璃条 + 黑白填充 */
+.seek-track{background:rgba(24,18,34,.18)!important}
+.seek-fill{background:rgba(26,20,36,.82)!important;box-shadow:none!important}
+.seek-knob{background:#fff!important;border:1px solid rgba(24,18,34,.40)!important;box-shadow:0 2px 6px rgba(20,14,30,.28)!important}
+body.glass-clear.bg-dark .seek-track{background:rgba(255,255,255,.22)!important}
+body.glass-clear.bg-dark .seek-fill{background:rgba(255,255,255,.92)!important}
+body.glass-clear.bg-dark .seek-knob{border-color:rgba(255,255,255,.75)!important}
+.vol-fill{background:rgba(24,18,34,.42)!important}
+body.glass-clear.bg-dark .vol-fill{background:rgba(255,255,255,.80)!important}
+.vol:hover .vol-fill{background:rgba(24,18,34,.62)!important}
+body.glass-clear.bg-dark .vol:hover .vol-fill{background:rgba(255,255,255,.95)!important}
+
+/* 装饰性律动条：左上角 logo、空状态、封面占位一律中性 */
+.brand-mark span{background:linear-gradient(180deg,#413a4c,#6d6678)!important;box-shadow:0 2px 8px rgba(20,14,30,.22)!important}
+.r-cover .eq i{background:#413a4c!important}
+.placeholder-viz span{background:currentColor!important;opacity:.34!important}
+.tb-dot{background:currentColor!important;box-shadow:0 0 8px rgba(255,255,255,.55)!important;opacity:.9}
+
+/* 徽标 / 计数 / 当前行：墨色底白字，或极浅灰底 */
+.dl-fab .badge,.pl-fab .badge,.fav-fab .badge{background:#241f2e!important;color:#fff!important;box-shadow:0 4px 12px rgba(20,14,30,.35)!important}
+.qp-row.cur{background:rgba(24,18,34,.07)!important}
+.rail-item.on{border-color:rgba(24,18,34,.42)!important}
+.fav-chip.on{background:rgba(24,18,34,.08)!important;border-color:rgba(24,18,34,.40)!important;color:var(--ink-strong)!important}
+.dl-item .dl-bar i{background:#241f2e!important}
+
+/* 焦点环：一律灰圈 */
+.tp-input:focus,.modal-area:focus,.modal-input:focus,.pl-import input:focus,
+.sync-field input:focus{border-color:rgba(24,18,34,.42)!important;box-shadow:0 0 0 3px rgba(24,18,34,.10)!important}
+.fav-search:focus-within,.search:focus-within{border-color:rgba(24,18,34,.34)!important;box-shadow:0 0 0 3px rgba(24,18,34,.08)!important}
+
+/* 取色器外圈：白环 + 墨环 */
+.tp-swatch.on{box-shadow:0 0 0 2px #fff,0 0 0 4px rgba(24,18,34,.62)!important}
+
+/* 播放列表按钮上的计数徽标也用墨色 */
+.np-q-badge{background:#241f2e!important;box-shadow:0 2px 6px rgba(20,14,30,.35)!important}

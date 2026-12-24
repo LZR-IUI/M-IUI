@@ -435,9 +435,11 @@ function drawViz() {
     let data = null;
     if (analyser && !audio.paused) { analyser.getByteFrequencyData(vizData); data = vizData; }
     const grad = ctx.createLinearGradient(0, 0, W, 0);
-    grad.addColorStop(0, '#FFB46B');
-    grad.addColorStop(.5, '#FF8FA8');
-    grad.addColorStop(1, '#FF6B9D');
+    // 律动带统一走中性灰阶：暗壁纸白条、亮壁纸深灰条，不带主题色
+    const vizDark = document.body.classList.contains('bg-dark');
+    grad.addColorStop(0, vizDark ? 'rgba(255,255,255,.95)' : 'rgba(30,24,40,.55)');
+    grad.addColorStop(.5, vizDark ? 'rgba(226,222,236,.70)' : 'rgba(30,24,40,.35)');
+    grad.addColorStop(1, vizDark ? 'rgba(255,255,255,.95)' : 'rgba(30,24,40,.55)');
     ctx.fillStyle = grad;
     for (let i = 0; i < bars; i++) {
       let v;
