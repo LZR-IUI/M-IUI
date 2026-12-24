@@ -1827,3 +1827,183 @@ body.bg-bright .vol-track{ background:rgba(0,0,0,.18); }
 body.bg-bright .player .seek-fill,
 body.bg-bright .player .vol-fill{ background:rgba(0,0,0,.62); }
 body.bg-bright .player .seek-knob{ background:#0d0c10; }
+
+/* ---- 1.2.13：圆角补齐（固定层会盖住 body 的圆角）+ 按键图标一律白 ---- */
+#bgLayer{ inset:0; border-radius:18px; }
+.grain{ inset:0; border-radius:18px; }
+body::before, body::after{ border-radius:18px; }
+
+/* 按键图标永远是白的：亮背景上靠一圈深色光边立住 */
+body.bg-bright .player{
+  --btn-ink:#ffffff;
+  --btn-glow:rgba(0,0,0,.55);
+  --btn-glow-in:rgba(0,0,0,.35);
+}
+.player :is(.np-fav-btn,.np-q-btn,.np-lyric-btn,.t-btn) svg,
+.player :is(.np-fav-btn,.np-q-btn,.np-lyric-btn) span{
+  filter:drop-shadow(0 0 1.5px rgba(0,0,0,.55));
+}
+.player .np-lyric-btn{ color:#fff; }
+body.bg-bright .player .np-lyric-btn{ color:#0d0c10; }
+
+/* 覆盖 1.2.9 里"播放条=深色玻璃条"的 !important 规则（1.2.12 起控制栏不再有自己的框） */
+body.bg-dark .player{
+  background:none!important;
+  border:none!important;
+  box-shadow:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+}
+
+/* 控制栏里的按键彻底去掉底板：图标直接浮在画面上，白色 + 深色描边保证亮暗都看得到 */
+.player :is(.np-fav-btn,.np-q-btn,.np-lyric-btn){
+  background:none!important;
+  border:none!important;
+  box-shadow:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  color:#fff!important;
+}
+.player :is(.np-fav-btn,.np-q-btn,.np-lyric-btn):hover{
+  background:rgba(255,255,255,.16)!important;
+}
+.player :is(.np-fav-btn,.np-q-btn,.np-lyric-btn) svg,
+.player .t-btn svg{
+  filter:drop-shadow(0 1px 1px rgba(0,0,0,.72)) drop-shadow(0 0 3px rgba(0,0,0,.55))!important;
+}
+.player .t-btn{
+  background:none!important;
+  border:none!important;
+  box-shadow:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  color:#fff!important;
+}
+.player .t-btn.play{
+  box-shadow:inset 0 0 0 1.6px rgba(255,255,255,.92),
+             0 0 12px rgba(0,0,0,.45)!important;
+  background:rgba(255,255,255,.10)!important;
+}
+.player .t-btn.play svg path,
+.player .t-btn.play svg rect{ fill:#fff!important; stroke:#fff!important; }
+.player .np-lyric-btn{ font-size:11px; }
+
+/* 控制栏按键去掉底板（要压过 body.btn-clear 那组 !important 玻璃片规则） */
+body.btn-clear .player .np-fav-btn,
+body.btn-clear .player .np-q-btn,
+body.btn-clear .player .np-lyric-btn,
+body.btn-clear .player .t-btn{
+  background:none!important;
+  border:none!important;
+  box-shadow:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  color:#fff!important;
+}
+body.btn-clear .player .t-btn.play{
+  background:rgba(255,255,255,.10)!important;
+  box-shadow:inset 0 0 0 1.6px rgba(255,255,255,.92), 0 0 14px rgba(0,0,0,.35)!important;
+}
+body.btn-clear .player .np-fav-btn:hover,
+body.btn-clear .player .np-q-btn:hover,
+body.btn-clear .player .np-lyric-btn:hover,
+body.btn-clear .player .t-btn:hover{
+  background:rgba(255,255,255,.16)!important;
+}
+
+/* 「桌」这个字按钮在亮背景上偏淡，加一层深色描边撑住 */
+body.btn-clear .player .np-lyric-btn{
+  text-shadow:0 1px 2px rgba(0,0,0,.75), 0 0 4px rgba(0,0,0,.5);
+  font-weight:700;
+}
+
+/* 控制栏不再是独立的框，改成从透明到深色的柔和渐变过渡（向上溶解，不留边界） */
+.player{ position:relative; }
+.player::before{
+  content:""!important;
+  display:block!important;
+  position:absolute!important;
+  left:0; right:0;
+  top:-60px; bottom:0;
+  background:linear-gradient(180deg,
+    rgba(9,8,13,0) 0%,
+    rgba(9,8,13,.14) 34%,
+    rgba(9,8,13,.36) 62%,
+    rgba(9,8,13,.56) 84%,
+    rgba(9,8,13,.62) 100%)!important;
+  border:none!important;
+  border-top:none!important;
+  border-radius:0 0 18px 18px!important;
+  box-shadow:none!important;
+  filter:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  pointer-events:none!important;
+  opacity:1!important;
+  transform:none!important;
+  animation:none!important;
+  z-index:0!important;
+}
+.player > *{ position:relative; z-index:1; }
+
+/* 用同权重但更靠后的选择器压过 body.glass-clear .player::before{content:none} */
+body.glass-clear .player::before,
+body.btn-clear .player::before,
+body.glass-clear .player::after,
+body.btn-clear .player::after{
+  content:""!important;
+  display:block!important;
+  position:absolute!important;
+  left:0; right:0;
+  top:-60px; bottom:0;
+  background:linear-gradient(180deg,
+    rgba(9,8,13,0) 0%,
+    rgba(9,8,13,.14) 34%,
+    rgba(9,8,13,.36) 62%,
+    rgba(9,8,13,.56) 84%,
+    rgba(9,8,13,.62) 100%)!important;
+  border:none!important;
+  border-radius:0 0 18px 18px!important;
+  box-shadow:none!important;
+  filter:none!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  pointer-events:none!important;
+  opacity:1!important;
+  transform:none!important;
+  animation:none!important;
+  z-index:0!important;
+}
+body.glass-clear .player::after,
+body.btn-clear .player::after{ content:none!important; }
+
+/* 窗口边缘做"明显一点"：外圈一道深色细线勾住轮廓，紧里面一道白亮边，配顶部高光 —— 亮桌暗桌都看得出窗口边界 */
+body::after{
+  content:''!important;
+  position:fixed!important;
+  inset:0!important;
+  border-radius:18px!important;
+  pointer-events:none!important;
+  background:none!important;
+  box-shadow:
+    inset 0 0 0 1px rgba(0,0,0,.42),
+    inset 0 0 0 2px rgba(255,255,255,.52),
+    inset 0 1px 0 rgba(255,255,255,.66),
+    inset 0 -1px 0 rgba(0,0,0,.34),
+    inset 0 0 26px rgba(255,255,255,.06)!important;
+  opacity:1!important;
+  z-index:2147483000!important;
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+}
+
+/* 边缘再明确一档 */
+body::after{
+  box-shadow:
+    inset 0 0 0 1px rgba(0,0,0,.48),
+    inset 0 0 0 2px rgba(255,255,255,.60),
+    inset 0 0 0 4px rgba(255,255,255,.16),
+    inset 0 1px 0 rgba(255,255,255,.72),
+    inset 0 -1px 0 rgba(0,0,0,.38),
+    inset 0 0 26px rgba(255,255,255,.05)!important;
+}

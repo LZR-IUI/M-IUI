@@ -750,6 +750,13 @@ def _apply_backdrop(hwnd, mat='acrylic', alpha=77):
             hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)   # DWMSBT_NONE
     except Exception:
         pass
+    try:
+        # DWMWA_WINDOW_CORNER_PREFERENCE = 33 → DWMWCP_ROUND(2)：
+        # 让系统也按圆角裁一次窗口，页面那层圆角万一被固定层盖住也不会露直角
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 33, ctypes.byref(ctypes.c_int(2)), 4)
+    except Exception:
+        pass
     _no_accent(hwnd)                                      # AccentState = 0
     return True
 
