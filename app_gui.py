@@ -590,6 +590,13 @@ def _watch_main_window(win):
         if hwnd:
             started = True
             gone = 0
+            # 顺手把主窗口句柄交给 Flask 那边（/api/tone 采样要用，避免自己
+            # 再去 EnumWindows 摸窗口——那是跨线程同步调用，会把自己锁死）
+            try:
+                import app as _appmod
+                _appmod.MAIN_HWND = int(hwnd)
+            except Exception:
+                pass
             continue
         if started:
             gone += 1
@@ -723,37 +730,28 @@ def main_hwnd():
 
 
 def _apply_backdrop(hwnd, mat='acrylic', alpha=77):
-    """窗口背板：只有一条路——Acrylic 模糊窗口正后方的实时画面 + 深色底纱。
+    """窗口背板：不再叠任何系统模糊/染色，窗口就是纯透明。
 
-    模糊用 AccentPolicy（ACCENT_ENABLE_ACRYLICBLURBEHIND），这是 Win 上唯一能
-    模糊"窗口背后那层实时画面"的接口；底色（GradientColor）走深色，由
-    「窗口透明度」滑块换算出的 alpha 控制深浅。DWM 的系统背板一律关掉，两层
-    同开只会互相打架（发灰/发黑）。
+    为什么不叠：这版机器上的 Acrylic（ACCENT_ENABLE_ACRYLICBLURBEHIND）已经
+    不再采样窗口后面的实时画面了，它只会铺一块固定的深灰底板（实测 #46444A）
+    再叠染色——看起来就是"整窗发灰、字糊在灰里"，而且染色 alpha 从 8 拉到
+    220 画面一点都不变（实测亮度 0.257→0.260）。所以它不但帮不上忙，反而
+    把"透出后面画面"这件事彻底盖住了。
+    现在改成：只把窗口做成纯透明（背板 None + AccentPolicy 关闭），深浅全靠
+    页面那层深色底纱（`--veil`）来给，这才真的看得到后面开着什么。
 
-    alpha 很小（透明度拉满）时改用 ACCENT_ENABLE_BLURBEHIND：只模糊、不染色，
-    否则 Windows 会把 alpha=0 的 Acrylic 当成"关掉"，整窗变黑。
-
-    mat 参数只为兼容旧调用保留，传什么都不再有分支。
+    mat / alpha 只为兼容旧调用保留，传什么都不再影响外观。
     """
     import ctypes
     if not hwnd:
         return False
     try:
-        a = max(0, min(255, int(alpha)))
-    except Exception:
-        a = 77
-    try:
-        # 系统背板置 None，避免和 AccentPolicy 叠成两层
         ctypes.windll.dwmapi.DwmSetWindowAttribute(
-            hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)
-        # 注意：不能用 ACCENT_ENABLE_BLURBEHIND(3)，在这套分层窗口上会整窗变黑；
-        # 透明度拉满时把染色压到最低（alpha=8，约 3%），模糊仍然保留。
-        a = max(8, a)
-        # 深色底：0xAABBGGRR → RGB(20,18,26) 近墨色
-        _acrylic(hwnd, (a << 24) | 0x001A1214)
-        return True
+            hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)   # DWMSBT_NONE
     except Exception:
-        return False
+        pass
+    _no_accent(hwnd)                                      # AccentState = 0
+    return True
 
 
 def _acrylic(hwnd, tint=0x8CFFFFFF, state=4):

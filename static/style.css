@@ -1598,10 +1598,14 @@ body.glass-clear.bg-dark .vol:hover .vol-fill{background:rgba(255,255,255,.95)!i
 
 /* ---- 1) 整窗底色：深色纱交给系统 Acrylic 染色 ---- */
 /* --veil 默认 0：页面自身不再上色，否则页面深色 + 系统染色两层叠在一起，
-   后面会被压成一片黑，透明度滑块也就失灵了。 */
+   后面会被压成一片黑，透明度滑块也就失灵了。
+   --halo：文字的暗色光边强度，透明度越高（底纱越薄）越强，
+   这样压在白色窗口上也读得清，压回深色玻璃时又会自己收掉。 */
 body{
   background-color:rgba(11,10,15,var(--veil,0));
   color:var(--text);
+  text-shadow:0 1px 2px rgba(0,0,0,calc(.30 * var(--halo,0))),
+              0 0 16px rgba(0,0,0,calc(.55 * var(--halo,0)));
 }
 #bgLayer{
   background-image:linear-gradient(rgba(11,10,15,var(--glass)),rgba(11,10,15,var(--glass))),var(--bg-src);
@@ -1718,3 +1722,26 @@ body.bg-dark .seek-track{background:rgba(255,255,255,.20)!important}
 body.bg-dark .seek-fill{background:rgba(255,255,255,.92)!important}
 body.bg-dark .seek-knob{background:#14121a!important;border-color:rgba(255,255,255,.8)!important}
 body.bg-dark .vol-fill{background:rgba(255,255,255,.78)!important}
+
+/* ================================================================== */
+/* 5) 背后是亮画面时：自动换深字（只用黑白灰，不带色相）               */
+/*    触发条件：窗口透明度 > 55%，且采样到窗口旁边的画面偏亮            */
+/* ================================================================== */
+body.bg-bright{ color:#0d0c10; }
+body.bg-bright .hl{ color:rgba(12,10,16,.55); text-shadow:0 1px 2px rgba(255,255,255,.55), 0 0 16px rgba(255,255,255,.45); }
+body.bg-bright .hl:hover{ color:rgba(12,10,16,.82); }
+body.bg-bright .hl.active{ color:#08070c; text-shadow:0 1px 2px rgba(255,255,255,.85), 0 0 20px rgba(255,255,255,.55); }
+body.bg-bright .hl-empty{ color:rgba(12,10,16,.60); text-shadow:0 1px 2px rgba(255,255,255,.6), 0 0 14px rgba(255,255,255,.45); }
+body.bg-bright .brand{ background-color:rgba(255,255,255,.52); }
+body.bg-bright .brand-text h1{
+  background:linear-gradient(100deg,#14121a,#2b2331 48%,#3a3138);
+  -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent;
+}
+body.bg-bright .brand-text p{ color:rgba(26,20,32,.72); text-shadow:0 1px 0 rgba(255,255,255,.75); }
+body.bg-bright .brand-mark{ filter:none; }
+body.bg-bright .playlist-panel .hl,
+body.bg-bright .queue-pop .hl{ color:rgba(255,255,255,.46); }
+body.bg-bright{
+  text-shadow:0 1px 2px rgba(255,255,255,calc(.45 * var(--halo,0))),
+              0 0 14px rgba(255,255,255,calc(.50 * var(--halo,0)));
+}

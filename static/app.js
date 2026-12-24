@@ -1955,19 +1955,48 @@ function loadTp() {
 function applyTp(v, persist) {
   v = Math.max(0, Math.min(100, v));
   const veil = (100 - v) / 100 * 0.92;   // 页面深色底纱的厚度（0 ~ 0.92）
+  // 100% = 真的全透：一点底纱都不上，后面开什么就看什么
   glassAlphaPct = v;
   document.documentElement.style.setProperty('--glass', String(veil));
+  // 文字暗光边：底纱越薄越强（压在白色窗口上也能读），底纱一厚就归零
+  const halo = Math.max(0, Math.min(1, (0.56 - veil) / 0.50));
+  document.documentElement.style.setProperty('--halo', String(halo.toFixed(3)));
   document.body.style.backgroundColor = `rgba(11,10,15,${veil})`;
   const lab = $('#tpTpVal');
   if (lab) lab.textContent = Math.round(v) + '%';
   if (persist) {
     try { localStorage.setItem(TP_KEY, String(Math.round(v))); } catch (e) { /* ignore */ }
   }
-  // 系统那层只负责"模糊"，染色固定压到很薄：实测它的染色在透明分层窗口上
-  // 几乎不变灰（拉满也还是黑的），真正的深浅只能靠页面这层底纱。
-  pushGlassBackdrop(40);
+  // 系统那层只负责"模糊"，染色压到很薄（越透越薄），不在背后再加一层灰。
+  pushGlassBackdrop(Math.max(8, Math.round(8 + veil * 40)));
   try { detectBgTone(''); } catch (e) { /* ignore */ }
+  refreshTone();
 }
+
+/* 背后画面是白的还是黑的：透得越厉害越要看这个，
+   亮画面配深字、暗画面配浅字，保证任何时候都读得清（只用黑白灰）。 */
+let toneTimer = null;
+let toneBusy = false;
+async function refreshTone() {
+  const veil = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--glass')) || 0;
+  if (veil >= 0.45) {           // 底纱够厚，背后亮不亮都压得住，维持浅字
+    document.body.classList.remove('bg-bright');
+    return;
+  }
+  if (toneBusy) return;
+  toneBusy = true;
+  try {
+    const r = await fetch('/api/tone', { cache: 'no-store' }).then((x) => x.json());
+    if (r && r.ok && typeof r.luma === 'number') {
+      // 带回差：亮过 0.55 换深字，暗到 0.42 以下才换回浅字，避免在临界值上来回闪
+      const on = document.body.classList.contains('bg-bright');
+      if (!on && r.luma > 0.55) document.body.classList.add('bg-bright');
+      else if (on && r.luma < 0.42) document.body.classList.remove('bg-bright');
+    }
+  } catch (e) { /* 采不到就维持现状 */ }
+  toneBusy = false;
+}
+if (!toneTimer) toneTimer = setInterval(refreshTone, 4000);
 // 事件委托，避免控件因时序问题没绑上
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'tpTp') applyTp(Number(e.target.value), true);

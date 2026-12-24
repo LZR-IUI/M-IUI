@@ -720,6 +720,67 @@ def api_glass():
                     'material': str(DL_STATE.get('glass_material', 'accent'))})
 
 
+MAIN_HWND = 0          # 由 app_gui 的看门狗线程填进来（/api/tone 采样用）
+
+
+def _screen_tone():
+    """采样本窗口范围内的屏幕亮度（0~1）。
+
+    窗口是透明分层窗，页面自己读不到"背后画了什么"；但整块窗口在屏幕上
+    合出来的样子就是"背后的画面 + 很薄的一层玻璃 + 一层字"，所以直接采
+    窗口范围内的屏幕像素，平均值足以判断背后是白窗口/亮照片还是深色窗口。
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+        user32 = ctypes.windll.user32
+        gdi32 = ctypes.windll.gdi32
+        # 主窗口句柄由外壳的看门狗线程交过来（MAIN_HWND）。这里不能自己
+        # EnumWindows：在 Flask 线程里遍历窗口会同步给本进程的窗口发消息，
+        # 和 UI 线程互等，直接把请求卡死（实测 /api/tone 超时）。
+        hwnd = int(globals().get('MAIN_HWND') or 0)
+        if not hwnd:
+            return None
+        r = wintypes.RECT()
+        if not user32.GetWindowRect(hwnd, ctypes.byref(r)):
+            return None
+        sw, sh = user32.GetSystemMetrics(0), user32.GetSystemMetrics(1)
+        x0, y0 = max(0, r.left + 10), max(0, r.top + 10)
+        x1, y1 = min(sw - 2, r.right - 10), min(sh - 2, r.bottom - 10)
+        if x1 - x0 < 60 or y1 - y0 < 60:
+            return None
+        hdc = user32.GetDC(0)
+        if not hdc:
+            return None
+        gdi32.GetPixel.restype = ctypes.c_uint32   # 默认 c_int 会把 0xFFFFFFFF 读成 -1
+        tot, n = 0.0, 0
+        y = y0
+        while y < y1:
+            x = x0
+            while x < x1:
+                c = gdi32.GetPixel(hdc, x, y)
+                if c != 0xFFFFFFFF:
+                    b, g_, rr = c & 0xFF, (c >> 8) & 0xFF, (c >> 16) & 0xFF
+                    tot += (rr * 0.299 + g_ * 0.587 + b * 0.114) / 255.0
+                    n += 1
+                x += 26
+            y += 22
+        user32.ReleaseDC(0, hdc)
+        if not n:
+            return None
+        return tot / n
+    except Exception:
+        return None
+
+
+@app.route('/api/tone')
+def api_tone():
+    lum = _screen_tone()
+    if lum is None:
+        return jsonify({'ok': False})
+    return jsonify({'ok': True, 'luma': round(lum, 3), 'bright': bool(lum > 0.52)})
+
+
 @app.route('/api/debug')
 def api_debug():
     for k, v in request.args.items():
@@ -1593,7 +1654,7 @@ def api_sync_token():
 #   /api/update/download   把 Release 里的 exe 下到临时目录
 #   /api/update/apply      写批处理：等本进程退出 → 覆盖 exe → 重新拉起
 # ---------------------------------------------------------------------------
-APP_VERSION = '1.2.10'
+APP_VERSION = '1.2.11'
 GITHUB_REPO = 'LZR-IUI/M-IUI'
 UPDATE_TTL = 600
 UPDATE_CACHE = {'at': 0.0, 'data': None}
