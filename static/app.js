@@ -1793,7 +1793,7 @@ loadSrcVersion();
 /* 材质：玻璃 / 毛玻璃；按键：玻璃 / 纯色 */
 const GLASS_MODE_KEY = 'miui_glass_mode';
 const BTN_STYLE_KEY = 'miui_btn_style';
-const BTN_COLOR_KEY = 'miui_btn_color';
+const BTN_GLOW_KEY = 'miui_btn_glow';
 
 function applyGlassMode(mode, persist) {
   const m = mode === 'clear' ? 'clear' : 'frost';
@@ -1811,37 +1811,36 @@ function applyGlassMode(mode, persist) {
 }
 
 function applyBtnStyle(style, persist) {
-  // 按键统一走纯色，不再提供玻璃按键
-  const s = 'solid';
-  document.body.classList.add('btn-solid');
-  const row = $('#btnColorRow');
+  // 按键统一走"透明玻璃"，不再提供实心纯色
+  const s = 'clear';
+  document.body.classList.add('btn-clear');
+  document.body.classList.remove('btn-solid');
+  const row = $('#btnGlowRow');
   if (row) row.hidden = false;
   if (persist) { try { localStorage.setItem(BTN_STYLE_KEY, s); } catch (e) { /* ignore */ } }
 }
 
-function applyBtnColor(color, persist) {
+// 按键的字和图标恒为黑/白（跟着壁纸明暗自动切），这里只调"光边"的颜色
+function applyBtnGlow(color, persist) {
   const c = /^#[0-9a-f]{6}$/i.test(String(color || '')) ? color : '#ffffff';
-  document.documentElement.style.setProperty('--btn-solid', c);
-  const r = parseInt(c.slice(1, 3), 16), g = parseInt(c.slice(3, 5), 16), b = parseInt(c.slice(5, 7), 16);
-  const lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
-  document.documentElement.style.setProperty('--btn-on', lum > 150 ? '#3a3044' : '#ffffff');
-  const inp = $('#btnColor');
+  document.documentElement.style.setProperty('--btn-glow', c);
+  const inp = $('#btnGlow');
   if (inp && inp.value.toLowerCase() !== c.toLowerCase()) inp.value = c;
-  if (persist) { try { localStorage.setItem(BTN_COLOR_KEY, c); } catch (e) { /* ignore */ } }
+  if (persist) { try { localStorage.setItem(BTN_GLOW_KEY, c); } catch (e) { /* ignore */ } }
 }
 
 function loadLookExtras() {
   let mode = 'frost';
-  let color = '#ffffff';
+  let glow = '#ffffff';
   try {
     const m = localStorage.getItem(GLASS_MODE_KEY);
     if (m === 'clear' || m === 'frost') mode = m;
-    const c = localStorage.getItem(BTN_COLOR_KEY);
-    if (c) color = c;
+    const c = localStorage.getItem(BTN_GLOW_KEY);
+    if (c) glow = c;
   } catch (e) { /* ignore */ }
   applyGlassMode(mode, false);
-  applyBtnStyle('solid', false);
-  applyBtnColor(color, false);
+  applyBtnStyle('clear', false);
+  applyBtnGlow(glow, false);
 }
 
 $('#themePop').addEventListener('click', (e) => {
@@ -1849,9 +1848,10 @@ $('#themePop').addEventListener('click', (e) => {
   if (g) { applyGlassMode(g.dataset.glass, true); return; }
 });
 document.addEventListener('input', (e) => {
-  if (e.target && e.target.id === 'btnColor') applyBtnColor(e.target.value, true);
+  if (e.target && e.target.id === 'btnGlow') applyBtnGlow(e.target.value, true);
 });
 loadLookExtras();
+
 
 $('#tpReset').onclick = () => {
   applyTheme(DEFAULT_THEME.a, DEFAULT_THEME.b);
@@ -1859,8 +1859,8 @@ $('#tpReset').onclick = () => {
   try { localStorage.removeItem('miui_sub'); } catch (e) { /* ignore */ }
   const inp = $('#tpSubtitle'); if (inp) inp.value = '';
   applyGlassMode('frost', true);
-  applyBtnStyle('solid', true);
-  applyBtnColor('#ffffff', true);
+  applyBtnStyle('clear', true);
+  applyBtnGlow('#ffffff', true);
 };
 
 /* 字体粗细：用文字描边统一加粗，滑块 0~100 映射 0~0.8px */

@@ -1342,80 +1342,101 @@ body.glass-clear .t-btn.play{
 }
 
 /* ================================================================== */
-/* 按键纯色：把玻璃按键换成实心色块                                    */
+/* 按键：透明液态玻璃                                                  */
+/* 只留一层清透玻璃 + 边缘高光，不涂任何实色；字与图标走黑/白 + 光边，  */
+/* 明暗跟着壁纸亮度自动切（--btn-ink）                                 */
 /* ================================================================== */
-/* 所有按键：实心底色（颜色由设置里的「按键颜色」决定，默认近白） */
-body.btn-solid .tb-btn,
-body.btn-solid .rail-btn,
-body.btn-solid .rail-item,
-body.btn-solid .src-btn,
-body.btn-solid .back-btn,
-body.btn-solid .tp-mini,
-body.btn-solid .tp-reset,
-body.btn-solid .np-q-btn,
-body.btn-solid .np-fav-btn,
-body.btn-solid .np-lyric-btn,
-body.btn-solid .more-btn,
-body.btn-solid .fav-btn,
-body.btn-solid .dl-tool,
-body.btn-solid .t-btn,
-body.btn-solid .sync-off,
-body.btn-solid .fav-newfolder,
-body.btn-solid .search button,
-body.btn-solid .r-act button,
-body.btn-solid .fav-play,
-body.btn-solid .fav-del,
-body.btn-solid .fav-move,
-body.btn-solid .qp-close,
-body.btn-solid .tp-seg{
-  background:var(--btn-solid,#fff)!important;
-  color:var(--btn-on,#3a3044)!important;
-  border-color:rgba(0,0,0,.10)!important;
-  backdrop-filter:none!important;
-  -webkit-backdrop-filter:none!important;
-  box-shadow:0 2px 8px rgba(50,36,70,.16), inset 0 -1px 0 rgba(0,0,0,.05)!important;
+body.btn-clear{
+  --btn-ink:#171320;                       /* 亮壁纸：黑字 */
+  --btn-face-a:rgba(255,255,255,.34);      /* 玻璃片顶面 */
+  --btn-face-b:rgba(255,255,255,.12);      /* 玻璃片底面 */
+  --btn-edge:rgba(255,255,255,.66);        /* 玻璃边缘 */
+  --btn-glow-in:color-mix(in srgb,var(--btn-glow,#fff) 58%,transparent);
 }
-/* 分段控件本身是槽，不涂实心，只把里面的按钮做成实心片 */
-body.btn-solid .tp-seg{background:rgba(0,0,0,.05)!important;box-shadow:none!important;padding:3px}
-body.btn-solid .tp-seg button{background:transparent!important;color:var(--btn-on,#3a3044)!important;box-shadow:none!important}
-body.btn-solid .tp-seg button.on{background:var(--btn-solid,#fff)!important;color:var(--btn-on,#3a3044)!important;box-shadow:0 2px 6px rgba(50,36,70,.14)!important}
-body.btn-solid .tb-btn:hover,
-body.btn-solid .rail-btn:hover,
-body.btn-solid .src-btn:hover,
-body.btn-solid .back-btn:hover,
-body.btn-solid .tp-mini:hover,
-body.btn-solid .tp-reset:hover,
-body.btn-solid .np-q-btn:hover,
-body.btn-solid .np-fav-btn:hover,
-body.btn-solid .np-lyric-btn:hover,
-body.btn-solid .more-btn:hover,
-body.btn-solid .fav-btn:hover,
-body.btn-solid .dl-tool:hover,
-body.btn-solid .t-btn:hover,
-body.btn-solid .fav-newfolder:hover,
-body.btn-solid .search button:hover,
-body.btn-solid .r-act button:hover,
-body.btn-solid .fav-play:hover,
-body.btn-solid .fav-del:hover,
-body.btn-solid .fav-move:hover{
-  filter:brightness(.95);
+body.bg-dark.btn-clear{
+  --btn-ink:#ffffff;                       /* 暗壁纸：白字 */
+  --btn-face-a:rgba(18,14,26,.36);         /* 玻璃片改"烟熏"：微微压暗，白字才立得住 */
+  --btn-face-b:rgba(18,14,26,.12);
+  --btn-edge:rgba(255,255,255,.48);
 }
-/* 选中 / 主按钮：底色换成主题渐变，仍然是不透明"纯色块" */
-body.btn-solid .rail-btn.on,
-body.btn-solid .rail-item.on,
-body.btn-solid .np-q-btn.on,
-body.btn-solid .np-fav-btn.on,
-body.btn-solid .np-lyric-btn.on,
-body.btn-solid .fav-btn.primary,
-body.btn-solid .t-btn.play,
-body.btn-solid .r-act .a-play{
-  background:var(--grad)!important;
-  color:var(--on-grad,#fff)!important;
-  box-shadow:0 6px 18px rgba(var(--accent-rgb),.32)!important;
+/* 白底弹层里的按键：玻璃片要压得实、边缘走灰线，否则在白面板上没有边界 */
+body.btn-clear :is(.theme-pop,.queue-pop,.lyrics-panel,.dl-drawer,.quit-card,.search){
+  --btn-ink:#171320;
+  --btn-face-a:rgba(255,255,255,.97);
+  --btn-face-b:rgba(231,227,240,.90);
+  --btn-edge:rgba(54,38,80,.26);
 }
-body.btn-solid .t-btn.play:hover{filter:brightness(1.05)}
-/* 关闭键保持警示色 */
-body.btn-solid .tb-btn.close{background:#e0536b!important;color:#fff!important}
+
+/* 玻璃按键本体 */
+body.btn-clear :is(.tb-btn,.rail-btn,.rail-item,.src-btn,.back-btn,.tp-mini,.tp-reset,
+.np-q-btn,.np-fav-btn,.np-lyric-btn,.more-btn,.fav-btn,.dl-tool,.t-btn,.sync-off,
+.fav-newfolder,.search button,.r-act button,.fav-play,.fav-del,.fav-move,.qp-close){
+  background:linear-gradient(180deg,var(--btn-face-a),var(--btn-face-b))!important;
+  border:1px solid var(--btn-edge)!important;
+  color:var(--btn-ink)!important;
+  -webkit-backdrop-filter:blur(10px) saturate(1.6);
+  backdrop-filter:blur(10px) saturate(1.6);
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.80),
+    inset 0 -1px 1px rgba(58,40,88,.10),
+    0 1px 2px rgba(22,14,36,.10),
+    0 5px 16px rgba(22,14,36,.10)!important;
+  text-shadow:0 0 1px var(--btn-glow,#fff),0 0 5px var(--btn-glow-in);
+}
+/* 图标同样只描一圈光边，不填色 */
+body.btn-clear :is(.tb-btn,.rail-btn,.rail-item,.src-btn,.back-btn,.tp-mini,.tp-reset,
+.np-q-btn,.np-fav-btn,.np-lyric-btn,.more-btn,.fav-btn,.dl-tool,.t-btn,.sync-off,
+.fav-newfolder,.search button,.r-act button,.fav-play,.fav-del,.fav-move,.qp-close) svg{
+  filter:drop-shadow(0 0 1px var(--btn-glow,#fff)) drop-shadow(0 0 3px var(--btn-glow-in));
+}
+/* 悬停：只提亮边缘与光晕，不加色块 */
+body.btn-clear :is(.tb-btn,.rail-btn,.rail-item,.src-btn,.back-btn,.tp-mini,.tp-reset,
+.np-q-btn,.np-fav-btn,.np-lyric-btn,.more-btn,.fav-btn,.dl-tool,.t-btn,.fav-newfolder,
+.search button,.r-act button,.fav-play,.fav-del,.fav-move,.qp-close):hover{
+  border-color:rgba(255,255,255,.92)!important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.95),
+    0 7px 22px rgba(24,14,40,.20)!important;
+}
+/* 选中 / 主按钮：仍是透明玻璃，只在玻璃底下垫一层主题色 */
+body.btn-clear :is(.rail-btn.on,.rail-item.on,.np-q-btn.on,.np-fav-btn.on,.np-lyric-btn.on,
+.fav-btn.primary,.t-btn.play,.r-act .a-play,.tp-mini.hot){
+  background:
+    linear-gradient(180deg,rgba(255,255,255,.34),rgba(255,255,255,.04)),
+    rgba(var(--accent-rgb),.50)!important;
+  border-color:rgba(255,255,255,.88)!important;
+  box-shadow:
+    inset 0 1px 0 rgba(255,255,255,.85),
+    0 8px 24px rgba(var(--accent-rgb),.34)!important;
+}
+/* 关闭键：一层极淡的警示色玻璃，字仍然是白的 */
+body.btn-clear .tb-btn.close{
+  background:linear-gradient(180deg,rgba(224,83,107,.62),rgba(224,83,107,.26))!important;
+  border-color:rgba(255,192,206,.70)!important;
+  color:#fff!important;
+}
+/* 分段控件：槽本身是凹槽，里面的按钮透明，选中项才是玻璃片 */
+body.btn-clear .tp-seg{
+  background:rgba(24,16,34,.06)!important;
+  border:1px solid var(--btn-edge)!important;
+  box-shadow:none!important;
+  padding:3px;
+  -webkit-backdrop-filter:none;
+  backdrop-filter:none;
+}
+body.btn-clear .tp-seg button{
+  background:transparent!important;
+  border:1px solid transparent!important;
+  color:var(--btn-ink)!important;
+  box-shadow:none!important;
+  text-shadow:0 0 1px var(--btn-glow,#fff),0 0 8px var(--btn-glow-in);
+}
+body.btn-clear .tp-seg button.on{
+  background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.60))!important;
+  border-color:rgba(255,255,255,.90)!important;
+  color:#171320!important;
+  box-shadow:0 2px 8px rgba(50,36,70,.16)!important;
+}
 
 
 /* ================================================================== */
