@@ -11,6 +11,14 @@
 </head>
 <body data-view="home" data-bg="none">
 <div id="bgLayer"></div>
+<!-- 玻璃扭曲层：软光斑 + 细纹被 SVG 湍流位移拉扯，看起来像隔着厚玻璃 -->
+<div id="lgWarp"></div>
+<svg id="lgWarpDefs" width="0" height="0" aria-hidden="true" style="position:absolute;pointer-events:none">
+  <filter id="lgWarpF" x="-15%" y="-15%" width="130%" height="130%" color-interpolation-filters="sRGB">
+    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.014" numOctaves="3" seed="7" result="t"/>
+    <feDisplacementMap in="SourceGraphic" in2="t" scale="46" xChannelSelector="R" yChannelSelector="G"/>
+  </filter>
+</svg>
 <div class="grain"></div>
 
 <div class="titlebar pywebview-drag-region">
@@ -87,17 +95,11 @@
           <input type="color" id="btnGlow" value="#ffffff">
         </div>
         <div class="tp-glass">
-          <label for="tpGlass">玻璃浓度<span id="tpGlassVal">30%</span></label>
+          <label for="tpGlass">底色浓度<span id="tpGlassVal">30%</span></label>
           <input type="range" id="tpGlass" min="0" max="100" step="2" value="30">
         </div>
-        <div class="tp-seg" id="glassMat">
-          <button type="button" data-mat="acrylic" class="on">亚克力</button>
-          <button type="button" data-mat="mica">云母</button>
-          <button type="button" data-mat="tabbed">深色</button>
-          <button type="button" data-mat="none">关闭</button>
-        </div>
         <div class="tp-hint" id="glassNote">玻璃：控制栏与按键变成透明玻璃，后面的画面直接透出来，只有边缘一圈高光。毛玻璃：磨砂虚化，柔成一片。按键本身是透明玻璃片，字和图标按壁纸明暗自动取黑/白，外圈是一层光边。</div>
-        <div class="tp-hint" id="backdropNote">窗口背板：亚克力＝Win11 默认的磨砂亚克力（推荐）；云母＝更淡、更贴壁纸；深色＝同云母但压暗；关闭＝纯透明，不要磨砂。切换即时生效，不用重启。</div>
+        <div class="tp-hint" id="backdropNote">窗口后面的画面会实时透过玻璃：先被系统磨砂模糊，再叠一层玻璃扭曲（像隔着厚玻璃看东西，边缘有拉扯和流动高光），最外面是一层深色底纱。拖动「底色浓度」控制这层深色的厚薄，越往左越透。</div>
       </div>
 
       <div class="tp-sec">

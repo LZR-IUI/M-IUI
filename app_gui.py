@@ -46,9 +46,9 @@ ICON = os.path.join(RES_DIR, 'icon.ico')
 STORAGE = os.path.join(DATA_DIR, 'webview_data')
 # 窗口透明（毛玻璃）：置 False 可回落到不透明深色底
 TRANSPARENT = os.environ.get('WLY_OPAQUE', '') != '1'
-# 玻璃浓度：AABBGGRR，越低越透（0x4D≈30% 白，0x66≈40% 白，0x8C≈55% 白）
-GLASS_TINT = 0x4DFFFFFF
-# 窗口背板：accent = 真透出窗口后方的画面（桌面/其他应用）；mica / tabbed = 取桌面壁纸；none = 不要模糊
+# 底色浓度：AABBGGRR，深色底（RGB 20,18,26），alpha 越低越透
+GLASS_TINT = 0x4D1A1214
+# 兼容旧参数：背板已统一成「Acrylic 模糊 + 深色底」，此项不再分支
 GLASS_MAT = os.environ.get('WLY_GLASS_MAT', 'acrylic').strip().lower() or 'acrylic'
 
 _server = None
@@ -661,6 +661,14 @@ def _apply_shell_style():
 
     _apply_backdrop(hwnd, GLASS_MAT)
 
+    # 主窗口绝不该压在其他程序上面：清掉可能被带上的置顶位
+    try:
+        HWND_NOTOPMOST = -2
+        # 不能带 SWP_NOZORDER，否则根本不改 Z 序
+        u.SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, 0x0001 | 0x0002)
+    except Exception:
+        pass
+
 
 def _no_accent(hwnd):
     """关掉 AccentPolicy（AccentState = 0）。"""
@@ -714,40 +722,29 @@ def main_hwnd():
     return _find_main_hwnd() or ctypes.windll.user32.FindWindowW(None, APP_NAME)
 
 
-def _apply_backdrop(hwnd, mat='accent', alpha=77):
-    """窗口背板三选一：
+def _apply_backdrop(hwnd, mat='acrylic', alpha=77):
+    """窗口背板：只有一条路——Acrylic 模糊窗口正后方的实时画面 + 深色底纱。
 
-    accent  —— AccentPolicy Acrylic：模糊**窗口正后方的实时画面**（桌面、其他应用都算），
-               这才是「透出桌面」；浓度由 alpha（0-255）控制。
-    mica    —— DWM 系统背板，取桌面壁纸（叠在别的应用上时看不到那个应用）。
-    tabbed  —— 同 Mica，更暗一点。
-    none    —— 完全不要模糊。
+    模糊用 AccentPolicy（ACCENT_ENABLE_ACRYLICBLURBEHIND），这是 Win 上唯一能
+    模糊"窗口背后那层实时画面"的接口；底色（GradientColor）走深色，由
+    「底色浓度」滑块的 alpha 控制深浅。DWM 的系统背板一律关掉，两层同开只会
+    互相打架（发灰/发黑）。
+
+    mat 参数只为兼容旧调用保留，传什么都不再有分支。
     """
     import ctypes
     if not hwnd:
         return False
-    mat = str(mat or 'accent').strip().lower()
     try:
         a = max(0, min(255, int(alpha)))
     except Exception:
         a = 77
-    dwm = ctypes.windll.dwmapi
-    BACKDROP = {'none': 1, 'mica': 2, 'acrylic': 3, 'tabbed': 4}
     try:
-        if mat == 'acrylic':
-            # 默认：DWM 亚克力背板 + AccentPolicy 白纱（和 1.2.6 的观感保持一致）
-            dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(3)), 4)
-            _acrylic(hwnd, (a << 24) | 0x00FFFFFF)
-        elif mat in ('mica', 'tabbed'):
-            # 云母系背板：不要再叠 AccentPolicy，两层同上会互相打架（发灰/发黑）
-            _no_accent(hwnd)
-            dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(BACKDROP[mat])), 4)
-        elif mat == 'none':
-            _no_accent(hwnd)
-            dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)
-        else:  # accent：只留 AccentPolicy，模糊窗口正后方的实时画面
-            dwm.DwmSetWindowAttribute(hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)
-            _acrylic(hwnd, (a << 24) | 0x00FFFFFF)
+        # 系统背板置 None，避免和 AccentPolicy 叠成两层
+        ctypes.windll.dwmapi.DwmSetWindowAttribute(
+            hwnd, 38, ctypes.byref(ctypes.c_int(1)), 4)
+        # 深色底：0xAABBGGRR → RGB(20,18,26) 近墨色
+        _acrylic(hwnd, (a << 24) | 0x001A1214)
         return True
     except Exception:
         return False

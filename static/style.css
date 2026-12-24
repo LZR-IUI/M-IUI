@@ -1594,3 +1594,153 @@ body.glass-clear.bg-dark .vol:hover .vol-fill{background:rgba(255,255,255,.95)!i
 
 /* 播放列表按钮上的计数徽标也用墨色 */
 .np-q-badge{background:#241f2e!important;box-shadow:0 2px 6px rgba(20,14,30,.35)!important}
+
+/* ================================================================== */
+/* 深色液态玻璃底（1.2.9）                                             */
+/* 1) 整窗底色由白纱改深色底：后面画面透过来 → 系统磨砂模糊 → 深色底纱  */
+/* 2) 玻璃扭曲层 #lgWarp：软光斑与细纹被 SVG 湍流位移拉扯             */
+/* 3) 所有白片弹层 / 输入框一并改深色玻璃，字走中性白                  */
+/* ================================================================== */
+
+/* ---- 1) 整窗底色：深色纱 ---- */
+body{
+  background-color:rgba(11,10,15,var(--glass));
+  color:var(--text);
+}
+#bgLayer{
+  background-image:linear-gradient(rgba(11,10,15,var(--glass)),rgba(11,10,15,var(--glass))),var(--bg-src);
+}
+/* 极光压成冷调，暗底上只留一层很淡的层次，不能把底冲白 */
+body::before{
+  background:
+    radial-gradient(38% 32% at 16% 10%, rgba(120,150,255,.10), transparent 62%),
+    radial-gradient(34% 30% at 84% 6%,  rgba(150,120,255,.10), transparent 64%),
+    radial-gradient(44% 40% at 74% 82%, rgba(90,190,255,.09), transparent 66%),
+    radial-gradient(36% 34% at 10% 86%, rgba(160,140,255,.08), transparent 66%);
+  opacity:calc(.20 + var(--glass) * 1.4);
+}
+/* 玻璃边：暗底上只用极淡的一圈亮边，别压出黑框 */
+body::after{
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,calc(.05 + var(--glass) * .22)),
+             inset 0 1px 0 rgba(255,255,255,calc(.06 + var(--glass) * .30)),
+             inset 0 0 26px rgba(255,255,255,calc(var(--glass) * .06));
+  background:linear-gradient(180deg,rgba(255,255,255,calc(.01 + var(--glass) * .10)),transparent 14%);
+  opacity:calc(.45 + var(--glass) * .55);
+}
+
+/* ---- 2) 玻璃扭曲层 ---- */
+#lgWarp{
+  position:fixed;inset:-14%;z-index:0;pointer-events:none;
+  opacity:.85;
+  mix-blend-mode:overlay;
+  background-image:
+    radial-gradient(40% 30% at 10% 8%, rgba(255,255,255,.55), rgba(255,255,255,0) 66%),
+    radial-gradient(34% 26% at 92% 12%, rgba(255,255,255,.45), rgba(255,255,255,0) 68%),
+    radial-gradient(44% 32% at 84% 88%, rgba(255,255,255,.50), rgba(255,255,255,0) 70%),
+    repeating-linear-gradient(100deg, rgba(255,255,255,.11) 0 2px, rgba(255,255,255,0) 2px 84px),
+    repeating-linear-gradient(16deg, rgba(255,255,255,.06) 0 1px, rgba(255,255,255,0) 1px 64px);
+  filter:url(#lgWarpF) blur(3.5px) saturate(1.15);
+  transform:scale(1.04);
+  animation:lgWarpDrift 24s ease-in-out infinite alternate;
+}
+@keyframes lgWarpDrift{
+  0%  {transform:scale(1.04) translate3d(0,0,0)}
+  50% {transform:scale(1.07) translate3d(-1.2%,.9%,0)}
+  100%{transform:scale(1.05) translate3d(1.1%,-1%,0)}
+}
+/* 供不支持 SVG 位移的环境兜底：扭曲层至少是一层柔光 */
+@media (prefers-reduced-motion: reduce){
+  #lgWarp{animation:none}
+}
+
+/* ---- 3) 白片弹层 → 深色玻璃 ---- */
+body.bg-dark .theme-pop,
+body.bg-dark .queue-pop,
+body.bg-dark .quit-card,
+body.bg-dark .lyrics-panel,
+body.bg-dark .dl-drawer,
+body.bg-dark .modal-area,
+body.bg-dark .search,
+body.bg-dark .fav-search{
+  --text:#f4f2f8;
+  --muted:rgba(255,255,255,.72);
+  --muted-2:rgba(255,255,255,.50);
+  --line:rgba(255,255,255,.16);
+  --ink-strong:#ffffff;
+  --hi:inset 0 1px 0 rgba(255,255,255,.30);
+  color:var(--text);
+  background:linear-gradient(180deg,rgba(26,24,34,.93),rgba(16,14,22,.95))!important;
+  border:1px solid rgba(255,255,255,.20)!important;
+  box-shadow:
+    0 26px 60px rgba(0,0,0,.48),
+    inset 0 1px 0 rgba(255,255,255,.20),
+    inset 0 -1px 0 rgba(255,255,255,.06)!important;
+  -webkit-backdrop-filter:blur(26px) saturate(1.5);
+  backdrop-filter:blur(26px) saturate(1.5);
+}
+body.bg-dark .search input,
+body.bg-dark .tp-input,
+body.bg-dark .tp-col input[type="text"],
+body.bg-dark .pl-import input,
+body.bg-dark .sync-field input{
+  --text:#f4f2f8;
+  --muted:rgba(255,255,255,.66);
+  --muted-2:rgba(255,255,255,.46);
+  --line:rgba(255,255,255,.16);
+  --ink-strong:#ffffff;
+  color:#f4f2f8!important;
+  background:rgba(255,255,255,.08)!important;
+  border-color:rgba(255,255,255,.22)!important;
+}
+body.bg-dark .search input::placeholder,
+body.bg-dark .tp-input::placeholder{color:rgba(255,255,255,.42)!important}
+
+/* 弹层里的按键：透明玻璃片 + 白字（原先为白面板准备的黑字要翻过来） */
+body.btn-clear.bg-dark :is(.theme-pop,.queue-pop,.lyrics-panel,.dl-drawer,.quit-card,.search,.modal-area){
+  --btn-ink:#ffffff;
+  --btn-face-a:rgba(255,255,255,.14);
+  --btn-face-b:rgba(255,255,255,.06);
+  --btn-edge:rgba(255,255,255,.30);
+}
+body.btn-clear.bg-dark .tp-seg button.on{
+  background:linear-gradient(180deg,rgba(255,255,255,.92),rgba(255,255,255,.70))!important;
+  color:#14121a!important;
+}
+
+/* 播放条 / logo 胶囊：深色玻璃，不再是白片 */
+body.bg-dark .player{
+  background:linear-gradient(180deg,rgba(30,28,38,.72),rgba(16,14,22,.80))!important;
+  border-color:rgba(255,255,255,.18)!important;
+  box-shadow:0 18px 44px rgba(0,0,0,.42), inset 0 1px 0 rgba(255,255,255,.18)!important;
+}
+body.bg-dark .player,
+body.bg-dark .brand{--text:#f4f2f8;--muted:rgba(255,255,255,.70);--muted-2:rgba(255,255,255,.48);--ink-strong:#fff}
+body.bg-dark .brand{
+  background:linear-gradient(180deg,rgba(255,255,255,.16),rgba(255,255,255,.06))!important;
+  border-color:rgba(255,255,255,.24)!important;
+}
+body.bg-dark .brand-text h1{
+  background:linear-gradient(100deg,#fff,#d9d5e6 55%,#ffffff);
+  -webkit-background-clip:text;background-clip:text;color:transparent!important;
+}
+body.bg-dark .brand-text p{color:rgba(255,255,255,.72)!important;text-shadow:none!important}
+body.bg-dark .brand-mark span{background:linear-gradient(180deg,#f2f0f8,#b9b3c8)!important}
+body.bg-dark .np-cover{background:rgba(255,255,255,.10);box-shadow:inset 0 0 0 1px rgba(255,255,255,.22)}
+
+/* 设置面板里的说明文字 / 分组标题在暗底上要清晰 */
+body.bg-dark .tp-hint{color:rgba(255,255,255,.62)!important}
+body.bg-dark .tp-sec-title{color:rgba(255,255,255,.92)!important}
+body.bg-dark .tp-sec + .tp-sec{border-top-color:rgba(255,255,255,.12)!important}
+body.bg-dark .tp-glass input[type=range]::-webkit-slider-runnable-track{
+  background:linear-gradient(90deg,rgba(255,255,255,.22),rgba(255,255,255,.62))!important;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.20)!important;
+}
+body.bg-dark .tp-check i{background:rgba(255,255,255,.22)!important;box-shadow:inset 0 0 0 1px rgba(255,255,255,.18)!important}
+body.bg-dark .tp-check input:checked + i{background:rgba(255,255,255,.88)!important}
+body.bg-dark .tp-check i::after{background:#14121a!important}
+body.bg-dark .tp-seg{background:rgba(255,255,255,.08)!important;border-color:rgba(255,255,255,.22)!important}
+body.bg-dark .tp-swatch.on{box-shadow:0 0 0 2px #14121a,0 0 0 4px rgba(255,255,255,.85)!important}
+body.bg-dark .seek-track{background:rgba(255,255,255,.20)!important}
+body.bg-dark .seek-fill{background:rgba(255,255,255,.92)!important}
+body.bg-dark .seek-knob{background:#14121a!important;border-color:rgba(255,255,255,.8)!important}
+body.bg-dark .vol-fill{background:rgba(255,255,255,.78)!important}

@@ -1845,55 +1845,32 @@ function loadLookExtras() {
   applyBtnGlow(glow, false);
 }
 
-/* 窗口背板：真透出桌面 / 取壁纸 / 深色壁纸 / 不要模糊
-   真正生效的是外壳（Win32 DWM），页面只负责把选择传下去 + 记住 */
-const GLASS_MAT_KEY = 'miui_glass_mat';
-let glassMat = 'acrylic';
+/* 窗口背板：统一成「Acrylic 真模糊 + 深色底纱 + 玻璃扭曲」，页面上不再提供背板选项 */
 let glassAlphaPct = 30;
 
-function applyGlassMat(mat, persist) {
-  const ok = ['acrylic', 'mica', 'tabbed', 'none'];
-  glassMat = ok.includes(mat) ? mat : 'acrylic';
-  document.querySelectorAll('#glassMat button').forEach((b) => {
-    b.classList.toggle('on', b.dataset.mat === glassMat);
-  });
-  if (persist) {
-    try { localStorage.setItem(GLASS_MAT_KEY, glassMat); } catch (e) { /* ignore */ }
-  }
-  // 即时下发到外壳（pywebview 暴露的 api），同时写回服务端以便重贴
+function pushGlassBackdrop(alpha) {
   const api = (typeof pvApi === 'function') ? pvApi() : null;
-  const alpha = Math.max(1, Math.round(glassAlphaPct * 2.55));
   if (api && api.set_glass) {
-    try { api.set_glass(glassMat, alpha); } catch (e) { /* ignore */ }
+    try { api.set_glass('acrylic', alpha); } catch (e) { /* ignore */ }
   }
   fetch('/api/glass', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ alpha, material: glassMat }),
+    body: JSON.stringify({ alpha }),
   }).catch(() => {});
-}
-function loadGlassMat() {
-  let m = 'acrylic';
-  try {
-    const v = localStorage.getItem(GLASS_MAT_KEY);
-    if (v) m = v;
-  } catch (e) { /* ignore */ }
-  glassMat = ['acrylic','mica','tabbed','none'].includes(m) ? m : 'acrylic';
-  applyGlassMat(glassMat, false);
 }
 // 外壳就绪后再下发一次（页面可能比 pywebview.api 先跑起来）
 if (!window.__glassMatHooked) {
   window.__glassMatHooked = true;
-  window.addEventListener('pywebviewready', () => {
-    try { applyGlassMat(glassMat, false); } catch (e) { /* ignore */ }
-  });
-  setTimeout(() => { try { applyGlassMat(glassMat, false); } catch (e) { /* ignore */ } }, 1200);
+  const push = () => {
+    try { pushGlassBackdrop(Math.max(1, Math.round(glassAlphaPct * 2.55))); } catch (e) { /* ignore */ }
+  };
+  window.addEventListener('pywebviewready', push);
+  setTimeout(push, 1200);
 }
 
 $('#themePop').addEventListener('click', (e) => {
   const g = e.target.closest('#glassMode button');
   if (g) { applyGlassMode(g.dataset.glass, true); return; }
-  const m = e.target.closest('#glassMat button');
-  if (m) { applyGlassMat(m.dataset.mat, true); return; }
 });
 document.addEventListener('input', (e) => {
   if (e.target && e.target.id === 'btnGlow') applyBtnGlow(e.target.value, true);
@@ -1972,7 +1949,6 @@ function loadGlass() {
   applyGlass(saved, false);
   const s = $('#tpGlass');
   if (s) s.value = String(Math.round(saved));
-  loadGlassMat();
 }
 function applyGlass(v, persist) {
   v = Math.max(0, Math.min(100, v));
@@ -1980,23 +1956,16 @@ function applyGlass(v, persist) {
   glassAlphaPct = v;
   // 双保险：CSS 变量 + body 内联背景，任一条链路生效都能看到变化
   document.documentElement.style.setProperty('--glass', String(a));
-  document.body.style.backgroundColor = `rgba(255,255,255,${a})`;
+  document.body.style.backgroundColor = `rgba(11,10,15,${a})`;
   const lab = $('#tpGlassVal');
   if (lab) lab.textContent = Math.round(v) + '%';
   if (persist) {
     try { localStorage.setItem('miui_glass', String(Math.round(v))); } catch (e) { /* ignore */ }
   }
   const alpha = Math.max(6, Math.round(v * 2.55));
-  // 浓度同时喂给外壳（Acrylic 的 alpha），页面白纱和系统磨砂一起变
-  const api = (typeof pvApi === 'function') ? pvApi() : null;
-  if (api && api.set_glass) {
-    try { api.set_glass(glassMat, alpha); } catch (e) { /* ignore */ }
-  }
-  fetch('/api/glass', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ alpha, material: glassMat }),
-  }).catch(() => {});
-  // 白纱厚度变了，"眼睛看到的底"也跟着变，重算一次深浅字
+  // 浓度同时喂给外壳（Acrylic 的 alpha），页面底纱和系统磨砂一起变
+  pushGlassBackdrop(alpha);
+  // 底纱厚度变了，"眼睛看到的底"也跟着变，重算一次深浅字
   try { bgToneUrl = null; detectBgTone(bgState.url || ''); } catch (e) { /* bgState 尚未初始化 */ }
 }
 // 事件委托，避免控件因时序问题没绑上
@@ -2016,42 +1985,10 @@ function saveBg() {
 /* 按壁纸亮度决定字用深色还是浅色：中间那片（歌词所在）权重更高 */
 let bgToneUrl = null;
 function detectBgTone(url) {
-  if (url === bgToneUrl) return;
-  bgToneUrl = url;
-  if (!url) { document.body.classList.remove('bg-dark'); return; }
-  const img = new Image();
-  img.crossOrigin = 'anonymous';
-  img.onload = () => {
-    try {
-      const S = 32;
-      const cv = document.createElement('canvas');
-      cv.width = S; cv.height = S;
-      const g = cv.getContext('2d');
-      g.drawImage(img, 0, 0, S, S);
-      const d = g.getImageData(0, 0, S, S).data;
-      const lumAt = (x, y) => {
-        const i = (y * S + x) * 4;
-        return (0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2]) / 255;
-      };
-      let all = 0, mid = 0, mn = 0;
-      for (let y = 0; y < S; y++) {
-        for (let x = 0; x < S; x++) {
-          const l = lumAt(x, y);
-          all += l;
-          if (y >= S * 0.28 && y <= S * 0.72 && x >= S * 0.2 && x <= S * 0.8) { mid += l; mn++; }
-        }
-      }
-      const avgAll = all / (S * S);
-      const avgMid = mn ? mid / mn : avgAll;
-      // 整窗还有一层白纱（玻璃浓度），把它算进去才是"眼睛看到的底"
-      const veil = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--glass')) || 0;
-      const seen = veil + (1 - veil) * (avgAll * 0.4 + avgMid * 0.6);
-      document.body.classList.toggle('bg-dark', seen < 0.52);
-      document.body.dataset.bgLum = seen.toFixed(3);
-    } catch (e) { /* 取不到像素就保持默认深字 */ }
-  };
-  img.onerror = () => {};
-  img.src = url;
+  // 窗口底色已经统一改成深色玻璃：不论壁纸/自定义背景多亮，
+  // 字都走浅色（中性灰白），否则深底上黑字直接糊掉。
+  document.body.classList.add('bg-dark');
+  return;
 }
 
 function applyBg() {
